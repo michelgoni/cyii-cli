@@ -285,7 +285,7 @@ def test_cli_audit_says_so_when_there_are_no_invoices(monkeypatch, tmp_path, cap
     assert "no hay facturas que auditar" in capsys.readouterr().out
 
 
-def test_cli_audit_shows_a_dash_when_nothing_was_measured(monkeypatch, tmp_path, capsys):
+def test_cli_audit_shows_a_dash_without_measurements(monkeypatch, tmp_path, capsys):
     start = datetime.date(2027, 1, 1)
     conn = _open(tmp_path)
     upsert_invoices(
@@ -355,3 +355,215 @@ def test_audit_reads_the_synthetic_portal_fixtures(tmp_path):
     assert january.deviation_pct is None
     assert audits["270000000002"].estimated is True
     assert audits["270000000003"].estimated is False
+
+
+def _night(day, m3=0.01):
+    return [
+        HourlyReading(datetime.datetime.combine(day, datetime.time(hour)), m3)
+        for hour in (2, 3, 4)
+    ]
+
+
+def _nights(start, count, m3=0.01):
+    readings = []
+    for offset in range(count):
+        readings.extend(_night(start + datetime.timedelta(days=offset), m3))
+    return readings
+
+
+def test_leaks_flag_seven_consecutive_nights(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _nights(start, 7), "hour")
+
+    leaks = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=6)
+    )
+
+    assert len(leaks) == 1
+    leak = leaks[0]
+    assert leak.contract_id == CONTRACT
+    assert leak.days_flagged == 7
+    assert leak.night_avg_m3 == pytest.approx(0.01)
+    assert leak.first_day == start
+    assert leak.last_day == start + datetime.timedelta(days=6)
+
+
+def test_leaks_need_seven_consecutive_nights(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _nights(start, 6), "hour")
+
+    assert (
+        reports.detect_leaks(conn, days=14, today=start + datetime.timedelta(days=6))
+        == []
+    )
+
+
+def test_leaks_use_the_lowest_night_hour(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    readings = []
+    for offset in range(7):
+        day = start + datetime.timedelta(days=offset)
+        readings.extend(
+            [
+                HourlyReading(datetime.datetime.combine(day, datetime.time(1)), 0.5),
+                HourlyReading(datetime.datetime.combine(day, datetime.time(2)), 0.001),
+                HourlyReading(datetime.datetime.combine(day, datetime.time(3)), 0.5),
+                HourlyReading(datetime.datetime.combine(day, datetime.time(4)), 0.5),
+                HourlyReading(datetime.datetime.combine(day, datetime.time(5)), 0.5),
+            ]
+        )
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, readings, "hour")
+
+    leaks = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=6)
+    )
+
+    assert leaks == []
+
+
+def test_leaks_do_not_flag_the_threshold_itself(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(
+        conn, CONTRACT, _nights(start, 7, reports.LEAK_THRESHOLD_M3), "hour"
+    )
+
+    assert (
+        reports.detect_leaks(conn, days=14, today=start + datetime.timedelta(days=6))
+        == []
+    )
+
+
+def test_leaks_break_the_streak_on_a_day_without_night_readings(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    readings = _nights(start, 4) + _nights(start + datetime.timedelta(days=5), 4)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, readings, "hour")
+
+    assert reports.detect_leaks(conn, days=14, today=start) == []
+
+
+def test_leaks_report_the_longest_run(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    readings = _nights(start, 7) + _nights(start + datetime.timedelta(days=8), 10)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, readings, "hour")
+
+    leaks = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=17)
+    )
+
+    assert leaks[0].days_flagged == 10
+    assert leaks[0].first_day == start + datetime.timedelta(days=8)
+    assert leaks[0].last_day == start + datetime.timedelta(days=17)
+
+
+def test_leaks_ignore_daily_readings(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _days(start, 7, 0.5), "day")
+
+    assert (
+        reports.detect_leaks(conn, days=14, today=start + datetime.timedelta(days=6))
+        == []
+    )
+
+
+def test_leaks_only_look_inside_the_window(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _nights(start, 7), "hour")
+
+    assert reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=30)
+    ) == []
+
+
+def test_leaks_cover_every_contract(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, "888888888", _nights(start, 7), "hour")
+    upsert_readings(conn, CONTRACT, _nights(start, 7), "hour")
+
+    leaks = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=6)
+    )
+
+    assert [leak.contract_id for leak in leaks] == ["888888888", CONTRACT]
+
+
+def test_leaks_reject_a_window_shorter_than_the_streak(tmp_path):
+    conn = _open(tmp_path)
+
+    with pytest.raises(ValueError):
+        reports.detect_leaks(conn, days=6)
+
+
+def test_leak_as_dict_is_machine_readable(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _nights(start, 7, 0.012), "hour")
+
+    payload = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=6)
+    )[0].as_dict()
+
+    assert payload == {
+        "contract": CONTRACT,
+        "days_flagged": 7,
+        "night_avg_m3": 0.012,
+        "first_day": "2027-01-01",
+        "last_day": "2027-01-07",
+    }
+
+
+def _populate_leaks(tmp_path):
+    end = datetime.date.today()
+    start = end - datetime.timedelta(days=13)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _nights(start, 7), "hour")
+    conn.close()
+
+
+def test_cli_leaks_prints_json(monkeypatch, tmp_path, capsys):
+    _populate_leaks(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["leaks"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert len(payload) == 1
+    assert payload[0]["contract"] == CONTRACT
+    assert payload[0]["days_flagged"] == 7
+
+
+def test_cli_leaks_prints_an_empty_list_when_clean(monkeypatch, tmp_path, capsys):
+    _open(tmp_path).close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["leaks"])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_cli_leaks_rejects_short_windows(monkeypatch, tmp_path, capsys):
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["leaks", "--days", "6"])
+
+    assert code == 2
+    assert "7" in capsys.readouterr().err
+
+
+def test_cli_leaks_without_an_archive_fails_with_a_hint(monkeypatch, tmp_path, capsys):
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["leaks"])
+
+    assert code == 1
+    assert "cyii sync primero" in capsys.readouterr().err

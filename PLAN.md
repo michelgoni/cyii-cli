@@ -448,7 +448,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `166 passed, 4 deselected`.
+Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `181 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -462,9 +462,12 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 7 — Facturas | `acc4667` | hecho |
 | 8 — `cyii sync` | `f767ca9` | hecho |
 | 9 — Auditoría de factura | `feat(reports): audit invoices against metered consumption` | hecho |
-| 10 a 12 | — | pendientes (siguiente: 10) |
+| 10 — Fugas | `feat(reports): detect continuous night consumption` | hecho |
+| 11 a 12 | — | pendientes (siguiente: 11) |
 
 Notas de ejecución:
+
+- Decisiones de la Tarea 10 (`leaks`): `reports.detect_leaks` solo mira lecturas **horarias** (una lectura diaria no puede demostrar consumo nocturno); el valor del día es el **mínimo** de las 02:00, 03:00 y 04:00, que es donde una fuga aparece como suelo; el umbral es estrictamente `> 0,005 m³`, así que justo el umbral no marca; un día sin lecturas nocturnas **rompe** la racha (no se interpola ni se asume nada); con varias rachas se informa la más larga y, en empate, la más reciente; `--days < 7` es error de uso (exit 2) porque en menos días no caben 7 noches consecutivas; la salida es siempre un array JSON, `[]` si no hay sospecha, y el campo `contract` es el id guardado porque `sync` todavía no rellena `alias`.
 
 - Decisiones de la Tarea 9 (`audit`): `reports.audit_invoices` compara cada factura guardada con la suma de lecturas archivadas de su periodo; la desviación **solo** se emite si el archivo cubre todos los días del periodo (media cobertura parecería un error de facturación); prefiere lecturas diarias y solo cae a las horarias cuando no hay diarias, para no sumar dos veces el mismo agua; se marca `|desviación| > 5 %` comparando el valor **redondeado a un decimal**, así una desviación que se muestra como `5,0 %` no dispara la alarma; el coste queda fuera por decisión del plan: el documento oficial de tarifas 2026 (Orden 2107/2025, BOCM 31-05-2025) es un PDF de 5 MB, el proyecto es solo stdlib y no tiene parser de PDF, y el cálculo real exigiría el diámetro del contador y el reparto estacional que el archivo no guarda. `cyii audit [--contract ID] [--json]`; sin archivo sale 1 y pide `cyii sync`; las facturas sin lecturas suficientes se muestran como `s/d` y se cuentan aparte.
 

@@ -310,6 +310,41 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_leaks(args: argparse.Namespace) -> int:
+    if args.days < reports.LEAK_CONSECUTIVE_DAYS:
+        _error(
+            "hacen falta al menos %d días consecutivos para detectar una fuga"
+            % reports.LEAK_CONSECUTIVE_DAYS
+        )
+        return EXIT_USAGE
+
+    path = config.db_path()
+    if not path.exists():
+        _error("no hay nada archivado en %s; ejecuta cyii sync primero" % path)
+        return EXIT_ERROR
+
+    try:
+        conn = store.connect(path)
+    except (store.SchemaError, sqlite3.Error) as exc:
+        _error("no se pudo abrir %s: %s" % (path, exc))
+        return EXIT_ERROR
+
+    try:
+        leaks = reports.detect_leaks(conn, days=args.days)
+    except sqlite3.Error as exc:
+        _error("no se pudo leer el archivo: %s" % exc)
+        return EXIT_ERROR
+    finally:
+        conn.close()
+
+    print(
+        json.dumps(
+            [leak.as_dict() for leak in leaks], ensure_ascii=False, sort_keys=True
+        )
+    )
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cyii",
@@ -370,6 +405,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", dest="as_json", help="salida legible por máquina"
     )
     audit_parser.set_defaults(func=cmd_audit)
+
+    leaks_parser = commands.add_parser(
+        "leaks", help="detecta consumo nocturno continuo (posible fuga)"
+    )
+    leaks_parser.add_argument(
+        "--days",
+        type=int,
+        default=reports.DEFAULT_LEAK_DAYS,
+        help="días de lectura horaria a revisar (por defecto %d)"
+        % reports.DEFAULT_LEAK_DAYS,
+    )
+    leaks_parser.set_defaults(func=cmd_leaks)
 
     return parser
 

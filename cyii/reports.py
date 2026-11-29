@@ -13,6 +13,18 @@ DEVIATION_TOLERANCE_PCT = 5.0
 #: would count the same water twice.
 GRANULARITY_PREFERENCE = ("day", "hour")
 
+#: Night window used for leak detection: 02:00, 03:00 and 04:00.
+NIGHT_START_HOUR = "02"
+NIGHT_END_HOUR = "04"
+
+#: A night minimum above this (m3 in one hour) is water running with nobody using it.
+LEAK_THRESHOLD_M3 = 0.005
+
+#: How many consecutive suspicious nights make a leak.
+LEAK_CONSECUTIVE_DAYS = 7
+
+DEFAULT_LEAK_DAYS = 14
+
 _INVOICE_QUERY = (
     "SELECT id, contract_id, period_start, period_end, m3, estimated_read"
     " FROM invoices"
@@ -131,3 +143,111 @@ def audit_invoices(conn, contract_id: Optional[str] = None) -> List[InvoiceAudit
             )
         )
     return audits
+
+
+@dataclass(frozen=True)
+class LeakReport:
+    """A run of consecutive nights that look like a leak."""
+
+    contract_id: str
+    days_flagged: int
+    night_avg_m3: float
+    first_day: datetime.date
+    last_day: datetime.date
+
+    def as_dict(self) -> dict:
+        return {
+            "contract": self.contract_id,
+            "days_flagged": self.days_flagged,
+            "night_avg_m3": round(self.night_avg_m3, 3),
+            "first_day": self.first_day.isoformat(),
+            "last_day": self.last_day.isoformat(),
+        }
+
+
+def _night_minimums(conn, contract_id, start, end):
+    """Lowest hourly m3 in the night window, per day that has night data."""
+    rows = conn.execute(
+        "SELECT substr(ts, 1, 10), MIN(m3) FROM readings"
+        " WHERE contract_id = ? AND granularity = 'hour'"
+        " AND substr(ts, 1, 10) BETWEEN ? AND ?"
+        " AND substr(ts, 12, 2) BETWEEN ? AND ?"
+        " GROUP BY substr(ts, 1, 10) ORDER BY 1",
+        (
+            contract_id,
+            start.isoformat(),
+            end.isoformat(),
+            NIGHT_START_HOUR,
+            NIGHT_END_HOUR,
+        ),
+    ).fetchall()
+    return [(datetime.date.fromisoformat(row[0]), float(row[1])) for row in rows]
+
+
+def _longest_run(minimums):
+    """Longest streak of consecutive days whose night minimum is suspicious."""
+    best = []
+    current = []
+    previous = None
+    for day, minimum in minimums:
+        if minimum <= LEAK_THRESHOLD_M3:
+            current = []
+            previous = None
+            continue
+        if previous is not None and day == previous + datetime.timedelta(days=1):
+            current.append((day, minimum))
+        else:
+            current = [(day, minimum)]
+        previous = day
+        if len(current) >= len(best):
+            best = list(current)
+    return best
+
+
+def detect_leaks(
+    conn,
+    days: int = DEFAULT_LEAK_DAYS,
+    today: Optional[datetime.date] = None,
+    contract_id: Optional[str] = None,
+) -> List[LeakReport]:
+    """Contracts whose night consumption never drops for a whole week.
+
+    A leak shows up as a floor: even at 03:00 the meter keeps moving. The
+    day's value is the lowest of the 02:00-04:00 readings, so one busy night
+    hour cannot hide it. A day without night readings is not evidence and
+    breaks the streak.
+    """
+    if days < LEAK_CONSECUTIVE_DAYS:
+        raise ValueError(
+            "leak detection needs at least %d days of hourly readings"
+            % LEAK_CONSECUTIVE_DAYS
+        )
+    end = today or datetime.date.today()
+    start = end - datetime.timedelta(days=days - 1)
+
+    query = (
+        "SELECT DISTINCT contract_id FROM readings"
+        " WHERE granularity = 'hour' AND substr(ts, 1, 10) BETWEEN ? AND ?"
+    )
+    params = [start.isoformat(), end.isoformat()]
+    if contract_id is not None:
+        query += " AND contract_id = ?"
+        params.append(contract_id)
+    query += " ORDER BY contract_id"
+
+    reports = []
+    for row in conn.execute(query, params):
+        minimums = _night_minimums(conn, row[0], start, end)
+        run = _longest_run(minimums)
+        if len(run) < LEAK_CONSECUTIVE_DAYS:
+            continue
+        reports.append(
+            LeakReport(
+                contract_id=str(row[0]),
+                days_flagged=len(run),
+                night_avg_m3=sum(value for _, value in run) / len(run),
+                first_day=run[0][0],
+                last_day=run[-1][0],
+            )
+        )
+    return reports
