@@ -448,7 +448,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `148 passed, 4 deselected`.
+Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `166 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -461,9 +461,12 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 6 — Almacén | `855d438` | hecho |
 | 7 — Facturas | `acc4667` | hecho |
 | 8 — `cyii sync` | `f767ca9` | hecho |
-| 9 a 12 | — | pendientes (siguiente: 9) |
+| 9 — Auditoría de factura | `feat(reports): audit invoices against metered consumption` | hecho |
+| 10 a 12 | — | pendientes (siguiente: 10) |
 
 Notas de ejecución:
+
+- Decisiones de la Tarea 9 (`audit`): `reports.audit_invoices` compara cada factura guardada con la suma de lecturas archivadas de su periodo; la desviación **solo** se emite si el archivo cubre todos los días del periodo (media cobertura parecería un error de facturación); prefiere lecturas diarias y solo cae a las horarias cuando no hay diarias, para no sumar dos veces el mismo agua; se marca `|desviación| > 5 %` comparando el valor **redondeado a un decimal**, así una desviación que se muestra como `5,0 %` no dispara la alarma; el coste queda fuera por decisión del plan: el documento oficial de tarifas 2026 (Orden 2107/2025, BOCM 31-05-2025) es un PDF de 5 MB, el proyecto es solo stdlib y no tiene parser de PDF, y el cálculo real exigiría el diámetro del contador y el reparto estacional que el archivo no guarda. `cyii audit [--contract ID] [--json]`; sin archivo sale 1 y pide `cyii sync`; las facturas sin lecturas suficientes se muestran como `s/d` y se cuentan aparte.
 
 - La 3 y la 4 se hicieron en paralelo por decisión de Michel; los commits conservan el orden del plan.
 - Decisiones de la Tarea 8 (`sync`): la orquestación vive en un módulo nuevo, `cyii/sync.py`, para que `cli.py` siga siendo argparse y el flujo sea testeable sin red; `fetch_daily` reutiliza el mismo protocolo que `fetch_hourly` (POST del `buscaForm` + GET del CSV) partiendo rangos >30 días y compartiendo `_csv_for_range`; las facturas se registran con `store.upsert_invoices`, que recibe mapeos de columnas y conserva el `pdf_path` ya guardado si la fila nueva no trae uno; «factura nueva» = id que no existía en la tabla, «descargada» = PDF que no estaba en disco; `huecos` cuenta días sin lectura **diaria** en la ventana pedida; `--quiet` calla solo si no hay lecturas ni facturas nuevas ni descargas; con más de un contrato se selecciona cada uno y se vuelve a pedir la página de facturas, con uno solo se usa la primera.

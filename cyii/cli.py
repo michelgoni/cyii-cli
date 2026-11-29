@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import auth, config, portal, store, sync
+from . import auth, config, portal, reports, store, sync
 from .consumption import FetchError, RangeError
 from .http import Response, Transport, fetch
 
@@ -31,6 +31,8 @@ CAPTURE_HINT = (
 )
 
 DUMP_PAGES = {"consumo": portal.CONSUMPTION_URL, "facturas": portal.INVOICES_URL}
+
+AUDIT_COLUMNS = ("periodo", "m³ facturados", "m³ medidos", "desviación", "estimada")
 
 # The portal is hand-built HTML with no API contract: never hammer it.
 RATE_LIMIT_SECONDS = 1.0
@@ -218,6 +220,96 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _decimal(value: float, digits: int = 2) -> str:
+    """Spanish decimal comma for the human report; JSON keeps dots."""
+    return ("%%.%df" % digits) % value
+
+
+def _es(value: float, digits: int = 2) -> str:
+    return _decimal(value, digits).replace(".", ",")
+
+
+def _deviation(value: Optional[float]) -> str:
+    if value is None:
+        return "s/d"
+    sign = "+" if value > 0 else ""
+    return sign + _es(value, 1) + " %"
+
+
+def _audit_line(audit: reports.InvoiceAudit) -> str:
+    period = "%s - %s" % (
+        audit.period_start.strftime("%d/%m/%Y"),
+        audit.period_end.strftime("%d/%m/%Y"),
+    )
+    measured = _es(audit.measured_m3) if audit.days_measured else "—"
+    return "%-23s  %13s  %10s  %10s  %8s" % (
+        period,
+        _es(audit.billed_m3),
+        measured,
+        _deviation(audit.deviation_pct),
+        "sí" if audit.estimated else "no",
+    )
+
+
+def _audit_summary(audits: List[reports.InvoiceAudit]) -> str:
+    flagged = sum(1 for audit in audits if audit.flagged)
+    incomplete = sum(1 for audit in audits if not audit.complete)
+    total = len(audits)
+    line = "%d %s, %d con desviación > %s %%" % (
+        total,
+        "factura" if total == 1 else "facturas",
+        flagged,
+        _es(reports.DEVIATION_TOLERANCE_PCT, 1),
+    )
+    if incomplete:
+        line += ", %d sin lecturas suficientes" % incomplete
+    return line
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    path = config.db_path()
+    if not path.exists():
+        _error("no hay nada archivado en %s; ejecuta cyii sync primero" % path)
+        return EXIT_ERROR
+
+    try:
+        conn = store.connect(path)
+    except (store.SchemaError, sqlite3.Error) as exc:
+        _error("no se pudo abrir %s: %s" % (path, exc))
+        return EXIT_ERROR
+
+    try:
+        audits = reports.audit_invoices(conn, contract_id=args.contract)
+    except sqlite3.Error as exc:
+        _error("no se pudo leer el archivo: %s" % exc)
+        return EXIT_ERROR
+    finally:
+        conn.close()
+
+    if args.as_json:
+        print(
+            json.dumps(
+                {
+                    "tolerance_pct": reports.DEVIATION_TOLERANCE_PCT,
+                    "invoices": [audit.as_dict() for audit in audits],
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        )
+        return EXIT_OK
+
+    if not audits:
+        print("no hay facturas que auditar; ejecuta cyii sync primero")
+        return EXIT_OK
+
+    print("%-23s  %13s  %10s  %10s  %8s" % AUDIT_COLUMNS)
+    for audit in audits:
+        print(_audit_line(audit))
+    print(_audit_summary(audits))
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cyii",
@@ -267,6 +359,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="reescribe lecturas y PDFs ya guardados"
     )
     sync_parser.set_defaults(func=cmd_sync)
+
+    audit_parser = commands.add_parser(
+        "audit", help="compara cada factura con el consumo medido de su periodo"
+    )
+    audit_parser.add_argument(
+        "--contract", metavar="ID", help="audita solo las facturas de un contrato"
+    )
+    audit_parser.add_argument(
+        "--json", action="store_true", dest="as_json", help="salida legible por máquina"
+    )
+    audit_parser.set_defaults(func=cmd_audit)
 
     return parser
 

@@ -1,3 +1,357 @@
 """Tests for reports."""
 
 from __future__ import annotations
+
+import datetime
+import json
+from pathlib import Path
+
+import pytest
+
+from cyii import cli, reports
+from cyii.consumption import HourlyReading, Reading, parse_csv
+from cyii.invoices import parse_invoices
+from cyii.store import connect, upsert_invoices, upsert_readings
+
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+CONTRACT = "999999999"
+
+
+def _open(tmp_path):
+    return connect(tmp_path / "cyii.db")
+
+
+def _invoice_row(invoice_id, start, end, m3, contract=CONTRACT, estimated=False):
+    return {
+        "id": invoice_id,
+        "contract_id": contract,
+        "period_start": start.isoformat(),
+        "period_end": end.isoformat(),
+        "issued_on": end.isoformat(),
+        "amount_eur": 20.0,
+        "m3": m3,
+        "estimated_read": 1 if estimated else 0,
+    }
+
+
+def _days(start, count, m3):
+    return [
+        Reading(start + datetime.timedelta(days=offset), m3)
+        for offset in range(count)
+    ]
+
+
+def _hourly(day, m3=0.02):
+    return [
+        HourlyReading(datetime.datetime.combine(day, datetime.time(hour)), m3)
+        for hour in range(24)
+    ]
+
+
+def _audit_one(tmp_path, invoice, readings, granularity="day"):
+    conn = _open(tmp_path)
+    upsert_invoices(conn, [invoice])
+    if readings:
+        upsert_readings(conn, invoice["contract_id"], readings, granularity)
+    return reports.audit_invoices(conn)[0]
+
+
+def test_audit_compares_billed_m3_with_measured_consumption(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)
+
+    audit = _audit_one(tmp_path, invoice, _days(start, 10, 0.2))
+
+    assert audit.billed_m3 == 2.0
+    assert audit.measured_m3 == pytest.approx(2.0)
+    assert audit.deviation_pct == pytest.approx(0.0)
+    assert audit.days_measured == 10
+    assert audit.days_expected == 10
+    assert audit.complete is True
+    assert audit.flagged is False
+    assert audit.estimated is False
+
+
+def test_audit_flags_a_deviation_above_the_tolerance(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)
+
+    audit = _audit_one(tmp_path, invoice, _days(start, 10, 0.22))
+
+    assert audit.deviation_pct == pytest.approx(10.0)
+    assert audit.flagged is True
+
+
+def test_audit_flags_underbilling_too(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)
+
+    audit = _audit_one(tmp_path, invoice, _days(start, 10, 0.18))
+
+    assert audit.deviation_pct == pytest.approx(-10.0)
+    assert audit.flagged is True
+
+
+def test_audit_does_not_flag_a_deviation_at_the_tolerance(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)
+
+    audit = _audit_one(tmp_path, invoice, _days(start, 10, 0.21))
+
+    assert round(audit.deviation_pct, 1) == 5.0
+    assert audit.flagged is False
+
+
+def test_audit_reports_whether_the_reading_was_estimated(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_invoices(
+        conn,
+        [
+            _invoice_row("A1", start, start + datetime.timedelta(days=4), 1.0),
+            _invoice_row(
+                "A2",
+                start + datetime.timedelta(days=5),
+                start + datetime.timedelta(days=9),
+                1.0,
+                estimated=True,
+            ),
+        ],
+    )
+    upsert_readings(conn, CONTRACT, _days(start, 10, 0.1), "day")
+
+    audits = reports.audit_invoices(conn)
+
+    assert [audit.invoice_id for audit in audits] == ["A2", "A1"]
+    assert [audit.estimated for audit in audits] == [True, False]
+
+
+def test_audit_withholds_the_deviation_when_the_period_has_gaps(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)
+
+    audit = _audit_one(tmp_path, invoice, _days(start, 5, 0.2))
+
+    assert audit.days_measured == 5
+    assert audit.complete is False
+    assert audit.deviation_pct is None
+    assert audit.flagged is False
+
+
+def test_audit_falls_back_to_hourly_readings(tmp_path):
+    day = datetime.date(2027, 1, 5)
+    invoice = _invoice_row("A1", day, day + datetime.timedelta(days=1), 0.96)
+
+    readings = _hourly(day) + _hourly(day + datetime.timedelta(days=1))
+    audit = _audit_one(tmp_path, invoice, readings, "hour")
+
+    assert audit.measured_m3 == pytest.approx(0.96)
+    assert audit.days_measured == 2
+    assert audit.complete is True
+    assert audit.flagged is False
+
+
+def test_audit_does_not_add_daily_and_hourly_readings_together(tmp_path):
+    day = datetime.date(2027, 1, 5)
+    invoice = _invoice_row("A1", day, day + datetime.timedelta(days=1), 1.0)
+    conn = _open(tmp_path)
+    upsert_invoices(conn, [invoice])
+    upsert_readings(conn, CONTRACT, _days(day, 2, 0.5), "day")
+    upsert_readings(
+        conn,
+        CONTRACT,
+        _hourly(day) + _hourly(day + datetime.timedelta(days=1)),
+        "hour",
+    )
+
+    audit = reports.audit_invoices(conn)[0]
+
+    assert audit.measured_m3 == pytest.approx(1.0)
+
+
+def test_audit_can_be_limited_to_one_contract(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_invoices(
+        conn,
+        [
+            _invoice_row("A1", start, start, 0.5),
+            _invoice_row("B1", start, start, 0.5, contract="888888888"),
+        ],
+    )
+
+    audits = reports.audit_invoices(conn, contract_id="888888888")
+
+    assert [audit.invoice_id for audit in audits] == ["B1"]
+
+
+def test_audit_skips_invoices_without_a_period_or_billed_volume(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_invoices(
+        conn,
+        [
+            {"id": "X1"},
+            _invoice_row("A1", start, start, 0.5),
+        ],
+    )
+
+    assert [audit.invoice_id for audit in reports.audit_invoices(conn)] == ["A1"]
+
+
+def test_audit_as_dict_is_machine_readable(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)
+
+    payload = _audit_one(tmp_path, invoice, _days(start, 10, 0.22)).as_dict()
+
+    assert payload["invoice"] == "A1"
+    assert payload["contract"] == CONTRACT
+    assert payload["period_start"] == "2027-01-01"
+    assert payload["period_end"] == "2027-01-10"
+    assert payload["billed_m3"] == 2.0
+    assert payload["measured_m3"] == 2.2
+    assert payload["deviation_pct"] == 10.0
+    assert payload["estimated"] is False
+    assert payload["complete"] is True
+    assert payload["flagged"] is True
+
+
+def _populate(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_invoices(
+        conn,
+        [
+            _invoice_row(
+                "A1", start, start + datetime.timedelta(days=9), 2.0, estimated=True
+            )
+        ],
+    )
+    upsert_readings(conn, CONTRACT, _days(start, 10, 0.22), "day")
+    conn.close()
+
+
+def _use_archive(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.config, "db_path", lambda: tmp_path / "cyii.db")
+
+
+def test_cli_audit_prints_the_table(monkeypatch, tmp_path, capsys):
+    _populate(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["audit"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert "m³ facturados" in lines[0]
+    assert "01/01/2027 - 10/01/2027" in lines[1]
+    assert "2,00" in lines[1]
+    assert "2,20" in lines[1]
+    assert "+10,0 %" in lines[1]
+    assert lines[1].rstrip().endswith("sí")
+    assert lines[2] == "1 factura, 1 con desviación > 5,0 %"
+
+
+def test_cli_audit_json_output(monkeypatch, tmp_path, capsys):
+    _populate(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["audit", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload["tolerance_pct"] == 5.0
+    assert len(payload["invoices"]) == 1
+    assert payload["invoices"][0]["flagged"] is True
+
+
+def test_cli_audit_without_an_archive_fails_with_a_hint(monkeypatch, tmp_path, capsys):
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["audit"])
+
+    assert code == 1
+    assert "cyii sync primero" in capsys.readouterr().err
+
+
+def test_cli_audit_says_so_when_there_are_no_invoices(monkeypatch, tmp_path, capsys):
+    _open(tmp_path).close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["audit"])
+
+    assert code == 0
+    assert "no hay facturas que auditar" in capsys.readouterr().out
+
+
+def test_cli_audit_shows_a_dash_when_nothing_was_measured(monkeypatch, tmp_path, capsys):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_invoices(
+        conn, [_invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)]
+    )
+    conn.close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["audit"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert "—" in lines[1]
+    assert "0,00" not in lines[1]
+
+
+def test_cli_audit_reports_the_incomplete_periods(monkeypatch, tmp_path, capsys):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_invoices(
+        conn, [_invoice_row("A1", start, start + datetime.timedelta(days=9), 2.0)]
+    )
+    upsert_readings(conn, CONTRACT, _days(start, 5, 0.2), "day")
+    conn.close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["audit"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert "s/d" in lines[1]
+    assert lines[2] == "1 factura, 0 con desviación > 5,0 %, 1 sin lecturas suficientes"
+
+
+def test_audit_reads_the_synthetic_portal_fixtures(tmp_path):
+    conn = _open(tmp_path)
+    page = (FIXTURES / "facturas_page.html").read_text(encoding="utf-8")
+    rows = []
+    for invoice in parse_invoices(page):
+        rows.append(
+            {
+                "id": invoice.id,
+                "contract_id": invoice.contract_id,
+                "period_start": invoice.period_start.isoformat(),
+                "period_end": invoice.period_end.isoformat(),
+                "issued_on": invoice.issued_on.isoformat(),
+                "amount_eur": invoice.amount_eur,
+                "m3": invoice.m3,
+                "estimated_read": 1 if invoice.estimated_read else 0,
+            }
+        )
+    upsert_invoices(conn, rows)
+
+    readings = parse_csv((FIXTURES / "consumo_diario.csv").read_text(encoding="utf-8"))
+    upsert_readings(conn, CONTRACT, readings, "day")
+
+    audits = {
+        audit.invoice_id: audit for audit in reports.audit_invoices(conn, CONTRACT)
+    }
+
+    january = audits["270000000001"]
+    assert january.billed_m3 == 8.0
+    assert january.measured_m3 == pytest.approx(
+        sum(reading.m3 for reading in readings)
+    )
+    assert january.complete is False
+    assert january.deviation_pct is None
+    assert audits["270000000002"].estimated is True
+    assert audits["270000000003"].estimated is False
