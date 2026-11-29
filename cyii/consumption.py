@@ -61,7 +61,7 @@ def _normalize(cell: str) -> str:
     return " ".join(cell.split()).lower()
 
 
-def _parse_number(raw: str) -> float:
+def parse_number(raw: str) -> float:
     """Parse a decimal number accepting dot and comma decimal separators.
 
     Accepts "559.47", "559,47", "1.234,56" and "1,234.56"; spaces and
@@ -92,7 +92,7 @@ def _has_hour(value: str) -> bool:
 
 def _parse_liters(raw: str, line: int) -> float:
     try:
-        liters = _parse_number(raw)
+        liters = parse_number(raw)
     except ValueError:
         raise ParseError(
             "line %d: cannot parse consumption value %r as a number" % (line, raw)
@@ -249,7 +249,7 @@ def build_hourly_fields(
     return fields
 
 
-def _raise_for_failure(response, what: str) -> None:
+def raise_for_failure(response, what: str) -> None:
     if response.status in (401, 419):
         raise FetchError(
             "the portal rejected the session while reading the %s (HTTP %d):"
@@ -299,7 +299,7 @@ def fetch_hourly(
         )
 
     page = transport.get(portal.CONSUMPTION_URL)
-    _raise_for_failure(page, "consumption page")
+    raise_for_failure(page, "consumption page")
 
     form = portal.consumption_search_form(page.text)
     csv_url = portal.find_export_csv_url(page.text)
@@ -310,10 +310,10 @@ def fetch_hourly(
             form.action,
             build_hourly_fields(form, window_start, window_end, contract_id),
         )
-        _raise_for_failure(selection, "consumption search")
+        raise_for_failure(selection, "consumption search")
 
         download = transport.get(csv_url)
-        _raise_for_failure(download, "consumption CSV")
+        raise_for_failure(download, "consumption CSV")
         if "text/csv" not in download.header("content-type"):
             raise portal.FormatError("the consumption download is not a CSV file")
 
