@@ -9,6 +9,10 @@ from pathlib import Path
 APP_NAME = "cyii"
 SESSION_FILENAME = "session.json"
 
+DATA_DIRNAME = "cyii-data"
+DB_FILENAME = "cyii.db"
+INVOICES_DIRNAME = "invoices"
+
 DIR_MODE = 0o700
 FILE_MODE = 0o600
 
@@ -35,6 +39,19 @@ def config_dir() -> Path:
 
 def session_path() -> Path:
     return config_dir() / SESSION_FILENAME
+
+
+def data_dir() -> Path:
+    """Directory that holds the archive: the database and the invoice PDFs."""
+    return Path.home() / DATA_DIRNAME
+
+
+def db_path() -> Path:
+    return data_dir() / DB_FILENAME
+
+
+def invoices_dir() -> Path:
+    return data_dir() / INVOICES_DIRNAME
 
 
 def ensure_private_dir(path: Path) -> Path:
