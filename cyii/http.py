@@ -1,0 +1,136 @@
+"""HTTP layer built on :mod:`urllib` for the Canal de Isabel II portal.
+
+The portal does not send the intermediate certificate of its chain, so every
+TLS client fails with ``CERTIFICATE_VERIFY_FAILED`` unless that certificate is
+trusted explicitly. It is bundled in ``certs/sectigo_ov_r36.pem``.
+"""
+
+from __future__ import annotations
+
+import ssl
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, Mapping, Optional, Union
+
+CERT_PATH = Path(__file__).resolve().parent.parent / "certs" / "sectigo_ov_r36.pem"
+SYSTEM_CA_FILE = Path("/etc/ssl/cert.pem")
+TIMEOUT_SECONDS = 30
+RETRY_BACKOFF_SECONDS = 2.0
+MAX_ATTEMPTS = 2
+
+
+class HttpError(RuntimeError):
+    """Raised when a request cannot be completed after the retry budget."""
+
+
+@dataclass
+class Response:
+    """Small read-only view over what :func:`fetch` got back."""
+
+    status: int
+    url: str
+    headers: Dict[str, str]
+    body: bytes
+
+    @property
+    def text(self) -> str:
+        """Decode the body as UTF-8, replacing undecodable bytes."""
+        return self.body.decode("utf-8", errors="replace")
+
+    def header(self, name: str, default: str = "") -> str:
+        return self.headers.get(name.lower(), default)
+
+
+def build_ssl_context() -> ssl.SSLContext:
+    """Return a verifying SSL context that also trusts the bundled intermediate.
+
+    System roots are used when available. macOS Python builds that ship without
+    a default CA bundle fall back to ``/etc/ssl/cert.pem``.
+    """
+    if not CERT_PATH.is_file():
+        raise FileNotFoundError(f"missing bundled intermediate certificate: {CERT_PATH}")
+
+    context = ssl.create_default_context()
+    if not context.get_ca_certs():
+        if not SYSTEM_CA_FILE.is_file():
+            raise ssl.SSLError(
+                "no system CA bundle found; expected /etc/ssl/cert.pem or a "
+                "Python build with default roots"
+            )
+        context = ssl.create_default_context(cafile=str(SYSTEM_CA_FILE))
+    context.load_verify_locations(str(CERT_PATH))
+    return context
+
+
+class _StopRedirects(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that refuses to follow, leaving the 3xx visible."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        return None
+
+
+def _build_opener(follow_redirects: bool) -> urllib.request.OpenerDirector:
+    handlers = [urllib.request.HTTPSHandler(context=build_ssl_context())]
+    if not follow_redirects:
+        handlers.append(_StopRedirects())
+    return urllib.request.build_opener(*handlers)
+
+
+def _to_response(url: str, status: int, headers, body: bytes) -> Response:
+    flat = {str(key).lower(): str(value) for key, value in (headers.items() if headers else [])}
+    return Response(status=status, url=url, headers=flat, body=body)
+
+
+def _is_retryable(exc: BaseException) -> bool:
+    if isinstance(exc, (ConnectionResetError, ssl.SSLError)):
+        return True
+    if isinstance(exc, urllib.error.URLError):
+        return isinstance(exc.reason, (ConnectionResetError, ssl.SSLError))
+    return False
+
+
+def fetch(
+    url: str,
+    *,
+    cookies: Optional[Mapping[str, str]] = None,
+    method: str = "GET",
+    data: Optional[Union[bytes, Mapping[str, str]]] = None,
+    headers: Optional[Mapping[str, str]] = None,
+    follow_redirects: bool = True,
+    timeout: float = TIMEOUT_SECONDS,
+) -> Response:
+    """Perform one request, retrying once with backoff on resets and TLS errors.
+
+    HTTP error statuses are returned as a :class:`Response` instead of raised so
+    callers can inspect 3xx, 403 and 429 themselves.
+    """
+    request_headers = {str(key): str(value) for key, value in (headers or {}).items()}
+    if cookies:
+        request_headers["Cookie"] = "; ".join(f"{key}={value}" for key, value in cookies.items())
+
+    body: Optional[bytes] = None
+    if data is not None:
+        body = urllib.parse.urlencode(data).encode("utf-8") if isinstance(data, Mapping) else data
+
+    request = urllib.request.Request(url, data=body, headers=request_headers, method=method)
+    opener = _build_opener(follow_redirects=follow_redirects)
+
+    last_error: Optional[BaseException] = None
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            with opener.open(request, timeout=timeout) as raw:
+                return _to_response(raw.geturl(), raw.status, raw.headers, raw.read())
+        except urllib.error.HTTPError as exc:
+            return _to_response(url, exc.code, exc.headers, exc.read())
+        except Exception as exc:  # narrowed by _is_retryable below
+            if not _is_retryable(exc):
+                raise
+            last_error = exc
+            if attempt + 1 < MAX_ATTEMPTS:
+                time.sleep(RETRY_BACKOFF_SECONDS)
+
+    raise HttpError(f"request to {url} failed after {MAX_ATTEMPTS} attempts: {last_error}")

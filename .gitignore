@@ -1,0 +1,8 @@
+*.db
+*.pdf
+session.json
+.venv/
+__pycache__/
+.engram/
+*.log
+fixtures-local/

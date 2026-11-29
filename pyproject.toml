@@ -1,0 +1,13 @@
+[project]
+name = "cyii-cli"
+version = "0.1.0"
+description = "Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+cyii = "cyii.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
