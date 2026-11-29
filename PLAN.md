@@ -457,8 +457,9 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 2 — Captura de fixtures | `89667ec` | hecho · mecánica real en `fixtures-local/CAPTURE.md` |
 | 3 — Contratos y p_auth | `c498dc7` | hecho |
 | 4 — Consumo diario | `88752ca` | hecho |
-| 5 — Consumo horario | — | pendiente (siguiente) |
-| 6 a 12 | — | pendientes |
+| 5 — Consumo horario | `e32875f` | hecho · `Transport` con límite de 1 req/s |
+| 6 — Almacén | — | pendiente (siguiente) |
+| 7 a 12 | — | pendientes |
 
 Notas de ejecución:
 
@@ -466,6 +467,7 @@ Notas de ejecución:
 - Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
 - Pendiente de medir: vida real de la sesión inactiva, entre la Tarea 11 y la 12. Decide si el `LaunchAgent` se instala o el `sync` se lanza a mano.
 - Pendiente de instalar: `launchd/` y `.github/workflows/` no existen todavía, son entregables de la 11 y la 12.
+- La Tarea 5 se verificó sin red (transporte falso). El intento en vivo descubrió que el portal responde **200 con la página de login** cuando la sesión caduca: ahora se trata como exit 3, no como fallo de formato. La comprobación en vivo con datos reales queda pendiente de una cookie nueva.
 
 ## Validación final
 
