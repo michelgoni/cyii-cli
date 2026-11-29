@@ -14,6 +14,7 @@ from cyii.consumption import (
     ParseError,
     RangeError,
     Reading,
+    fetch_daily,
     fetch_hourly,
     parse_csv,
     parse_hourly_csv,
@@ -387,3 +388,56 @@ def test_fetch_hourly_live():
     assert readings, "the portal returned no hourly readings"
     assert all(start <= reading.ts.date() <= end for reading in readings)
     assert len({reading.ts for reading in readings}) == len(readings)
+
+
+def make_daily_transport(**statuses):
+    return FakeTransport(
+        PAGE_FIXTURE.read_text(encoding="utf-8"),
+        FIXTURE.read_text(encoding="utf-8"),
+        statuses,
+    )
+
+
+def test_fetch_daily_asks_for_the_daily_periodicity():
+    transport = make_daily_transport()
+
+    readings = fetch_daily(datetime.date(2027, 1, 1), datetime.date(2027, 1, 30), transport)
+
+    assert [call[0] for call in transport.calls] == ["GET", "POST", "GET"]
+    posted = transport.calls[1][2]
+    assert posted[PORTLET + "_periodicidad"] == "Diaria"
+    assert posted[PORTLET + "_fechaDesde"] == "2027-01-01"
+    assert posted[PORTLET + "_fechaHasta"] == "2027-01-30"
+    assert len(readings) == 30
+    assert readings[0].date == datetime.date(2027, 1, 1)
+    assert readings[-1].date == datetime.date(2027, 1, 30)
+
+
+def test_fetch_daily_splits_ranges_beyond_the_30_day_window():
+    transport = make_daily_transport()
+
+    readings = fetch_daily(datetime.date(2027, 1, 1), datetime.date(2027, 3, 1), transport)
+
+    assert [call[0] for call in transport.calls] == [
+        "GET", "POST", "GET", "POST", "GET",
+    ]
+    assert transport.calls[3][2][PORTLET + "_fechaDesde"] == "2027-01-31"
+    assert len(readings) == 30
+
+
+def test_fetch_daily_rejects_ranges_beyond_the_portal_retention():
+    transport = make_daily_transport()
+
+    with pytest.raises(RangeError, match="183"):
+        fetch_daily(datetime.date(2026, 1, 1), datetime.date(2026, 12, 31), transport)
+
+    assert transport.calls == []
+
+
+def test_fetch_daily_reports_an_expired_session():
+    transport = make_daily_transport(page=302)
+
+    with pytest.raises(FetchError) as info:
+        fetch_daily(datetime.date(2027, 1, 1), datetime.date(2027, 1, 2), transport)
+
+    assert info.value.exit_code == 3

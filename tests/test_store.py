@@ -14,6 +14,7 @@ from cyii.store import (
     SchemaError,
     connect,
     gaps,
+    upsert_invoices,
     upsert_contract,
     upsert_readings,
 )
@@ -195,3 +196,74 @@ def test_upsert_contract_sets_and_keeps_known_fields(tmp_path):
 def test_database_path_lives_under_the_home_data_directory():
     assert config.db_path() == Path.home() / "cyii-data" / "cyii.db"
     assert config.invoices_dir() == Path.home() / "cyii-data" / "invoices"
+
+
+def _invoice(**overrides):
+    from cyii.invoices import Invoice
+
+    fields = dict(
+        id="270000000001",
+        contract_id="999999999",
+        issued_on=datetime.date(2027, 3, 3),
+        amount_eur=21.45,
+        m3=8.0,
+        period_start=datetime.date(2027, 1, 1),
+        period_end=datetime.date(2027, 3, 2),
+        estimated_read=False,
+        pdf_url="https://portal.example/factura.pdf",
+    )
+    fields.update(overrides)
+    return Invoice(**fields)
+
+
+def _invoice_row(invoice, pdf_path=None, downloaded_at=None):
+    return {
+        "id": invoice.id,
+        "contract_id": invoice.contract_id,
+        "period_start": invoice.period_start.isoformat(),
+        "period_end": invoice.period_end.isoformat(),
+        "issued_on": invoice.issued_on.isoformat(),
+        "amount_eur": invoice.amount_eur,
+        "m3": invoice.m3,
+        "estimated_read": int(invoice.estimated_read),
+        "pdf_path": pdf_path,
+        "downloaded_at": downloaded_at,
+    }
+
+
+def test_upsert_invoices_inserts_and_counts(tmp_path):
+    conn = _open(tmp_path)
+    rows = [
+        _invoice_row(_invoice(), "/tmp/a.pdf", "2027-03-04T10:00:00+01:00"),
+        _invoice_row(_invoice(id="270000000002", estimated_read=True)),
+    ]
+
+    result = upsert_invoices(conn, rows)
+
+    assert result.inserted == 2
+    stored = conn.execute(
+        "SELECT id, m3, estimated_read, pdf_path FROM invoices ORDER BY id"
+    ).fetchall()
+    assert [row["id"] for row in stored] == ["270000000001", "270000000002"]
+    assert stored[0]["m3"] == pytest.approx(8.0)
+    assert stored[0]["pdf_path"] == "/tmp/a.pdf"
+    assert stored[1]["estimated_read"] == 1
+
+
+def test_upsert_invoices_keeps_a_stored_pdf_path_when_none_is_given(tmp_path):
+    conn = _open(tmp_path)
+    invoice = _invoice()
+    upsert_invoices(conn, [_invoice_row(invoice, "/tmp/a.pdf", "2027-03-04T10:00:00+01:00")])
+
+    result = upsert_invoices(conn, [_invoice_row(invoice)])
+
+    assert result.inserted == 0
+    assert conn.execute("SELECT COUNT(*) FROM invoices").fetchone()[0] == 1
+    assert conn.execute("SELECT pdf_path FROM invoices").fetchone()[0] == "/tmp/a.pdf"
+
+
+def test_upsert_invoices_requires_an_id(tmp_path):
+    conn = _open(tmp_path)
+
+    with pytest.raises(ValueError):
+        upsert_invoices(conn, [{"contract_id": "999999999"}])

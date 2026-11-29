@@ -7,14 +7,17 @@ Exit codes: 0 ok, 1 generic error, 2 bad usage, 3 expired session,
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import sqlite3
 import sys
 import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import auth, config, portal
-from .http import Response, fetch
+from . import auth, config, portal, store, sync
+from .consumption import FetchError, RangeError
+from .http import Response, Transport, fetch
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -173,6 +176,48 @@ def cmd_debug_dump(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_sync(args: argparse.Namespace) -> int:
+    if args.days < 1:
+        _error("el número de días debe ser al menos 1")
+        return EXIT_USAGE
+
+    session, code = _session_or_exit()
+    if session is None:
+        return code
+
+    transport = Transport(session.cookies, session.user_agent)
+    try:
+        conn = store.connect(config.db_path())
+    except (store.SchemaError, sqlite3.Error) as exc:
+        _error(f"no se pudo abrir {config.db_path()}: {exc}")
+        return EXIT_ERROR
+
+    try:
+        summary = sync.run_sync(
+            transport, conn, days=args.days, force=args.force
+        )
+    except FetchError as exc:
+        _error(str(exc))
+        return exc.exit_code
+    except portal.FormatError as exc:
+        _error(str(exc))
+        return EXIT_FORMAT
+    except RangeError as exc:
+        _error(str(exc))
+        return EXIT_USAGE
+    except (sqlite3.Error, OSError) as exc:
+        _error(f"no se pudieron guardar los datos: {exc}")
+        return EXIT_ERROR
+    finally:
+        conn.close()
+
+    if args.as_json:
+        print(json.dumps(summary.as_dict(), ensure_ascii=False, sort_keys=True))
+    elif not (args.quiet and not summary.has_news()):
+        print(summary.summary_line())
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cyii",
@@ -203,8 +248,27 @@ def build_parser() -> argparse.ArgumentParser:
     dump_parser.add_argument("--out", default="fixtures-local")
     dump_parser.set_defaults(func=cmd_debug_dump)
 
-    return parser
+    sync_parser = commands.add_parser(
+        "sync", help="archiva contratos, consumo y facturas nuevas"
+    )
+    sync_parser.add_argument(
+        "--days",
+        type=int,
+        default=sync.DEFAULT_DAYS,
+        help="días de consumo a revisar (por defecto %d)" % sync.DEFAULT_DAYS,
+    )
+    sync_parser.add_argument(
+        "--json", action="store_true", dest="as_json", help="salida legible por máquina"
+    )
+    sync_parser.add_argument(
+        "--quiet", action="store_true", help="no imprime nada si no hay novedades"
+    )
+    sync_parser.add_argument(
+        "--force", action="store_true", help="reescribe lecturas y PDFs ya guardados"
+    )
+    sync_parser.set_defaults(func=cmd_sync)
 
+    return parser
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()

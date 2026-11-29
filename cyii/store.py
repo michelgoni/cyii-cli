@@ -188,6 +188,72 @@ def upsert_readings(
     return UpsertResult(inserted=inserted, unchanged=rest)
 
 
+_INVOICE_COLUMNS = (
+    "id",
+    "contract_id",
+    "period_start",
+    "period_end",
+    "issued_on",
+    "amount_eur",
+    "m3",
+    "estimated_read",
+    "pdf_path",
+    "downloaded_at",
+)
+
+_UPSERT_INVOICE = (
+    "INSERT INTO invoices (id, contract_id, period_start, period_end,"
+    " issued_on, amount_eur, m3, estimated_read, pdf_path, downloaded_at)"
+    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    " ON CONFLICT (id) DO UPDATE SET"
+    " pdf_path = COALESCE(excluded.pdf_path, invoices.pdf_path),"
+    " downloaded_at = COALESCE(excluded.downloaded_at, invoices.downloaded_at)"
+)
+
+
+def _row_value(row, column: str):
+    value = row.get(column)
+    if column == "estimated_read" and value is not None:
+        return 1 if value else 0
+    return value
+
+
+def upsert_invoices(conn: sqlite3.Connection, rows) -> UpsertResult:
+    """Insert invoice rows, keeping the PDF path already stored for an id.
+
+    Each row is a mapping with the invoice columns; only ``id`` is required.
+    A repeated id inside one batch keeps the last row.
+    """
+    payload = {}
+    for row in rows:
+        invoice_id = row.get("id")
+        if not invoice_id:
+            raise ValueError("each invoice row needs an id")
+        payload[str(invoice_id)] = tuple(
+            _row_value(row, column) for column in _INVOICE_COLUMNS
+        )
+    if not payload:
+        return UpsertResult()
+
+    ids = sorted(payload)
+    existing = set()
+    chunk = 500
+    for start in range(0, len(ids), chunk):
+        part = ids[start:start + chunk]
+        placeholders = ",".join("?" for _ in part)
+        existing.update(
+            row[0]
+            for row in conn.execute(
+                "SELECT id FROM invoices WHERE id IN (%s)" % placeholders, part
+            )
+        )
+
+    with conn:
+        conn.executemany(_UPSERT_INVOICE, [payload[invoice_id] for invoice_id in ids])
+
+    inserted = len([invoice_id for invoice_id in ids if invoice_id not in existing])
+    return UpsertResult(inserted=inserted, updated=len(ids) - inserted)
+
 def _reading_count(
     conn: sqlite3.Connection, contract_id: str, granularity: str
 ) -> int:

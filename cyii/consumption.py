@@ -13,6 +13,7 @@ from . import portal
 DAILY_FREQUENCY = "DIARIA"
 HOURLY_FREQUENCY = "HORARIA"
 HOURLY_LABEL = "Horaria"
+DAILY_LABEL = "Diaria"
 DATE_FORMAT = "%d/%m/%Y"
 HOUR_FORMAT = "%d/%m/%Y %H"
 
@@ -232,10 +233,11 @@ def window_bounds(
     return windows
 
 
-def build_hourly_fields(
+def build_period_fields(
     form: "portal.SearchForm",
     start: datetime.date,
     end: datetime.date,
+    periodicity: str,
     contract_id: Optional[str] = None,
 ) -> Dict[str, str]:
     """Form fields that make the portal serve the window asked for."""
@@ -243,10 +245,20 @@ def build_hourly_fields(
     fields = dict(form.fields)
     fields[prefix + "_fechaDesde"] = start.isoformat()
     fields[prefix + "_fechaHasta"] = end.isoformat()
-    fields[prefix + "_periodicidad"] = HOURLY_LABEL
+    fields[prefix + "_periodicidad"] = periodicity
     if contract_id:
         fields[prefix + "_contratosFiltro"] = contract_id
     return fields
+
+
+def build_hourly_fields(
+    form: "portal.SearchForm",
+    start: datetime.date,
+    end: datetime.date,
+    contract_id: Optional[str] = None,
+) -> Dict[str, str]:
+    """Form fields for an hourly window."""
+    return build_period_fields(form, start, end, HOURLY_LABEL, contract_id)
 
 
 def raise_for_failure(response, what: str) -> None:
@@ -277,18 +289,14 @@ def raise_for_failure(response, what: str) -> None:
     raise FetchError("%s: the portal answered HTTP %d" % (what, response.status), 1)
 
 
-def fetch_hourly(
+def _csv_for_range(
     start: datetime.date,
     end: datetime.date,
     transport,
-    contract_id: Optional[str] = None,
-) -> List[HourlyReading]:
-    """Download hourly consumption for an inclusive range, window by window.
-
-    The portal serves hourly data as a CSV resource whose date filter must be
-    set first with a form POST, so every window costs one POST plus one GET.
-    Readings are deduplicated by timestamp and returned in time order.
-    """
+    contract_id: Optional[str],
+    periodicity: str,
+) -> List[str]:
+    """Download one CSV per portal window, asking for the periodicity."""
     if end < start:
         raise RangeError("the end date is before the start date")
     requested = (end - start).days + 1
@@ -304,11 +312,13 @@ def fetch_hourly(
     form = portal.consumption_search_form(page.text)
     csv_url = portal.find_export_csv_url(page.text)
 
-    merged: Dict[datetime.datetime, HourlyReading] = {}
+    downloads: List[str] = []
     for window_start, window_end in window_bounds(start, end):
         selection = transport.post(
             form.action,
-            build_hourly_fields(form, window_start, window_end, contract_id),
+            build_period_fields(
+                form, window_start, window_end, periodicity, contract_id
+            ),
         )
         raise_for_failure(selection, "consumption search")
 
@@ -316,8 +326,42 @@ def fetch_hourly(
         raise_for_failure(download, "consumption CSV")
         if "text/csv" not in download.header("content-type"):
             raise portal.FormatError("the consumption download is not a CSV file")
+        downloads.append(download.text)
+    return downloads
 
-        for reading in parse_hourly_csv(download.text):
+
+def fetch_hourly(
+    start: datetime.date,
+    end: datetime.date,
+    transport,
+    contract_id: Optional[str] = None,
+) -> List[HourlyReading]:
+    """Download hourly consumption for an inclusive range, window by window.
+
+    The portal serves hourly data as a CSV resource whose date filter must be
+    set first with a form POST, so every window costs one POST plus one GET.
+    Readings are deduplicated by timestamp and returned in time order.
+    """
+    merged: Dict[datetime.datetime, HourlyReading] = {}
+    for text in _csv_for_range(start, end, transport, contract_id, HOURLY_LABEL):
+        for reading in parse_hourly_csv(text):
             merged.setdefault(reading.ts, reading)
-
     return sorted(merged.values(), key=lambda reading: reading.ts)
+
+
+def fetch_daily(
+    start: datetime.date,
+    end: datetime.date,
+    transport,
+    contract_id: Optional[str] = None,
+) -> List[Reading]:
+    """Download daily consumption for an inclusive range, window by window.
+
+    Same protocol as :func:`fetch_hourly` with ``Diaria`` periodicity; results
+    are deduplicated by day and returned in date order.
+    """
+    merged: Dict[datetime.date, Reading] = {}
+    for text in _csv_for_range(start, end, transport, contract_id, DAILY_LABEL):
+        for reading in parse_csv(text):
+            merged.setdefault(reading.date, reading)
+    return sorted(merged.values(), key=lambda reading: reading.date)
