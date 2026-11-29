@@ -446,6 +446,27 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 ---
 
+## Estado de ejecución
+
+Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `68 passed, 3 deselected`.
+
+| Tarea | Commit | Estado |
+|---|---|---|
+| 0 — Repo, esqueleto y TLS | `ed3ec0f` | hecho |
+| 1 — Sesión | `80ffe3d` | hecho · verificado con sesión real (exit 0) |
+| 2 — Captura de fixtures | `89667ec` | hecho · mecánica real en `fixtures-local/CAPTURE.md` |
+| 3 — Contratos y p_auth | `c498dc7` | hecho |
+| 4 — Consumo diario | `88752ca` | hecho |
+| 5 — Consumo horario | — | pendiente (siguiente) |
+| 6 a 12 | — | pendientes |
+
+Notas de ejecución:
+
+- La 3 y la 4 se hicieron en paralelo por decisión de Michel; los commits conservan el orden del plan.
+- Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
+- Pendiente de medir: vida real de la sesión inactiva, entre la Tarea 11 y la 12. Decide si el `LaunchAgent` se instala o el `sync` se lanza a mano.
+- Pendiente de instalar: `launchd/` y `.github/workflows/` no existen todavía, son entregables de la 11 y la 12.
+
 ## Validación final
 
 - `.venv/bin/python -m pytest -q` en verde, sin red.
