@@ -54,6 +54,12 @@ def make_fetcher(response=None, error=None, calls=None):
     return _fetch
 
 
+@pytest.fixture(autouse=True)
+def no_retry_pause(monkeypatch):
+    """The CLI waits 3 s before re-probing; tests must not."""
+    monkeypatch.setattr(cli, "RETRY_PAUSE_SECONDS", 0)
+
+
 class FakeTTY(io.StringIO):
     def isatty(self):
         return True
@@ -395,6 +401,37 @@ def test_cli_never_leaks_an_unexpected_exception_text(monkeypatch, tmp_path, cap
 def test_cli_without_command_reports_usage(capsys):
     assert cli.main([]) == cli.EXIT_USAGE
     assert "auth" in capsys.readouterr().err
+
+
+def test_validate_session_retries_once_before_declaring_the_session_dead():
+    responses = [make_response(302, LOGIN_REDIRECT), make_response(200)]
+    calls = []
+
+    def fetcher(url, **kwargs):
+        calls.append(url)
+        return responses.pop(0)
+
+    result = auth.validate_session(
+        auth.Session(cookies={"JSESSIONID": SECRET}), fetcher=fetcher, retry_delay=0.01
+    )
+
+    assert result.status == auth.STATUS_VALID
+    assert len(calls) == 2
+
+
+def test_validate_session_gives_up_after_one_retry():
+    calls = []
+
+    def fetcher(url, **kwargs):
+        calls.append(url)
+        return make_response(302, LOGIN_REDIRECT)
+
+    result = auth.validate_session(
+        auth.Session(cookies={"JSESSIONID": SECRET}), fetcher=fetcher, retry_delay=0.01
+    )
+
+    assert result.status == auth.STATUS_EXPIRED
+    assert len(calls) == 2
 
 
 @pytest.mark.live

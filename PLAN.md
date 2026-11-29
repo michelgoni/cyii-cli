@@ -467,7 +467,10 @@ Notas de ejecución:
 - Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
 - Pendiente de medir: vida real de la sesión inactiva, entre la Tarea 11 y la 12. Decide si el `LaunchAgent` se instala o el `sync` se lanza a mano.
 - Pendiente de instalar: `launchd/` y `.github/workflows/` no existen todavía, son entregables de la 11 y la 12.
-- La Tarea 5 se verificó sin red (transporte falso) y después en vivo: 165 lecturas horarias en 7 días, timestamps únicos. Dos hallazgos del intento en vivo: el portal responde **200 con la página de login** cuando la sesión caduca (ahora exit 3, no fallo de formato), y el portlet de telelecturas **exige todos los campos del formulario** en el POST — con un subconjunto se rompe su estado de sesión y el portlet desaparece de la página.
+- La Tarea 5 se verificó sin red (transporte falso) y después en vivo: 165 lecturas en 7 días y 951 en 40 días (dos ventanas), timestamps únicos. Tres hallazgos del intento en vivo:
+  - el portal responde **200 con la página de login** cuando la sesión caduca (ahora exit 3, no fallo de formato);
+  - el portlet de telelecturas **exige todos los campos del formulario** en el POST: con un subconjunto se rompe su estado de sesión y el portlet desaparece de la página;
+  - cuando recibe demasiadas peticiones seguidas **no devuelve 429**: devuelve su página de login o un 401, indistinguible de una cookie caducada. De ahí que `Transport` respete 20 peticiones/minuto y que `auth status` reintente una vez antes de declarar la sesión muerta.
 
 ## Validación final
 

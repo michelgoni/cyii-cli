@@ -32,6 +32,10 @@ DUMP_PAGES = {"consumo": portal.CONSUMPTION_URL, "facturas": portal.INVOICES_URL
 # The portal is hand-built HTML with no API contract: never hammer it.
 RATE_LIMIT_SECONDS = 1.0
 
+# Before telling the user the cookie is dead, give the portal a second chance:
+# it answers with its login page when it is merely throttling.
+RETRY_PAUSE_SECONDS = 3.0
+
 
 def _error(message: str) -> None:
     print(f"cyii: {message}", file=sys.stderr)
@@ -73,7 +77,7 @@ def cmd_auth_status(args: argparse.Namespace) -> int:
     if session is None:
         return code
 
-    result = auth.validate_session(session)
+    result = auth.validate_session(session, retry_delay=RETRY_PAUSE_SECONDS)
     if result.status == auth.STATUS_VALID:
         captured = f", capturada el {session.captured_at}" if session.captured_at else ""
         print(f"sesión válida{captured}")
@@ -101,7 +105,7 @@ def cmd_auth_set(args: argparse.Namespace) -> int:
         _error(f"entrada no reconocida: {exc}")
         return EXIT_USAGE
 
-    result = auth.validate_session(session)
+    result = auth.validate_session(session, retry_delay=RETRY_PAUSE_SECONDS)
     if result.status == auth.STATUS_EXPIRED:
         _error("la cookie no abre la zona privada (sesión caducada); no se ha guardado nada")
         return EXIT_SESSION

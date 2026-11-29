@@ -72,6 +72,28 @@ def test_transport_posts_form_fields(monkeypatch):
     assert calls[0][1]["method"] == "POST"
     assert calls[0][1]["data"] == {"p_p_lifecycle": "1"}
 
+def test_transport_caps_requests_per_minute(monkeypatch):
+    clock = {"now": 0.0}
+    sleeps = []
+
+    monkeypatch.setattr(http.time, "monotonic", lambda: clock["now"])
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    monkeypatch.setattr(http.time, "sleep", fake_sleep)
+    monkeypatch.setattr(http, "fetch", lambda url, **kwargs: Response(200, url, {}, b""))
+
+    transport = http.Transport(
+        {"JSESSIONID": "x"}, "UA/1", min_interval=0, max_per_minute=2
+    )
+    for _ in range(3):
+        transport.get("https://portal.example/a")
+
+    assert sleeps == [pytest.approx(60.0)]
+
+
 def test_transport_does_not_follow_redirects_by_default(monkeypatch):
     calls = []
 

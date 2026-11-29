@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ssl
 import time
+from collections import deque
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -137,6 +138,7 @@ def fetch(
 
 
 RATE_LIMIT_SECONDS = 1.0
+REQUESTS_PER_MINUTE = 20
 
 
 class Transport:
@@ -148,11 +150,32 @@ class Transport:
         user_agent: str,
         *,
         min_interval: float = RATE_LIMIT_SECONDS,
+        max_per_minute: int = REQUESTS_PER_MINUTE,
     ) -> None:
         self._cookies = dict(cookies)
         self._headers = {"User-Agent": user_agent}
         self._min_interval = min_interval
+        self._max_per_minute = max_per_minute
         self._last_call = 0.0
+        self._recent = deque()
+
+    def _wait_for_minute_slot(self) -> None:
+        """Keep the documented budget: at most max_per_minute per minute.
+
+        Going over it does not earn a 429: the portal answers with its login
+        page or 401, which looks exactly like an expired session.
+        """
+        now = time.monotonic()
+        while self._recent and now - self._recent[0] >= 60.0:
+            self._recent.popleft()
+        if len(self._recent) >= self._max_per_minute:
+            delay = 60.0 - (now - self._recent[0])
+            if delay > 0:
+                time.sleep(delay)
+                now = time.monotonic()
+                while self._recent and now - self._recent[0] >= 60.0:
+                    self._recent.popleft()
+        self._recent.append(now)
 
     def get(self, url: str, *, follow_redirects: bool = False) -> Response:
         return self._call(url, follow_redirects=follow_redirects)
@@ -178,6 +201,7 @@ class Transport:
         elapsed = time.monotonic() - self._last_call
         if elapsed < self._min_interval:
             time.sleep(self._min_interval - elapsed)
+        self._wait_for_minute_slot()
         try:
             return fetch(
                 url,

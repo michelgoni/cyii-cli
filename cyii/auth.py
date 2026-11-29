@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Optional
@@ -190,7 +191,7 @@ def load_session(path: Optional[Path] = None) -> Session:
     return _session_from_json(data)
 
 
-def validate_session(
+def _probe(
     session: Session, fetcher: Optional[Callable[..., Response]] = None
 ) -> ValidationResult:
     """Ask the portal whether ``session`` still opens the consumption page.
@@ -232,3 +233,21 @@ def validate_session(
     return ValidationResult(
         STATUS_ERROR, response.status, f"unexpected HTTP {response.status} from the portal"
     )
+
+
+def validate_session(
+    session: Session,
+    fetcher: Optional[Callable[..., Response]] = None,
+    *,
+    retry_delay: float = 0.0,
+) -> ValidationResult:
+    """Probe the portal, retrying once before declaring the session dead.
+
+    The portal answers with its login page, or a 401, when it is merely
+    throttling, so one negative answer is not proof of an expired cookie.
+    """
+    result = _probe(session, fetcher)
+    if retry_delay <= 0 or result.status not in (STATUS_EXPIRED, STATUS_BLOCKED):
+        return result
+    time.sleep(retry_delay)
+    return _probe(session, fetcher)
