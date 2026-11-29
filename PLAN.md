@@ -448,7 +448,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `68 passed, 3 deselected`.
+Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `110 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -458,12 +458,13 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 3 — Contratos y p_auth | `c498dc7` | hecho |
 | 4 — Consumo diario | `88752ca` | hecho |
 | 5 — Consumo horario | `e32875f` | hecho · `Transport` con límite de 1 req/s |
-| 6 — Almacén | — | pendiente (siguiente) |
-| 7 a 12 | — | pendientes |
+| 6 — Almacén | `855d438` | hecho |
+| 7 a 12 | — | pendientes (siguiente: 7) |
 
 Notas de ejecución:
 
 - La 3 y la 4 se hicieron en paralelo por decisión de Michel; los commits conservan el orden del plan.
+- Decisiones de la Tarea 6 (almacén): `ts` se guarda como texto ISO 8601 (`2027-01-01` diario, `2027-01-01T03:00:00` horario); `PRAGMA user_version = 1` y `SchemaError` si el fichero viene de una versión más nueva; el fichero se crea con permisos `0600` y el directorio con `0700`; `upsert_readings` acepta `force` (la bandera `--force` de la CLI llega con `sync`), deduplica por timestamp dentro del lote y no toca valores ya guardados; `gaps` devuelve días sin fila de esa granularidad.
 - Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
 - Pendiente de medir: vida real de la sesión inactiva, entre la Tarea 11 y la 12. Decide si el `LaunchAgent` se instala o el `sync` se lanza a mano.
 - Pendiente de instalar: `launchd/` y `.github/workflows/` no existen todavía, son entregables de la 11 y la 12.
