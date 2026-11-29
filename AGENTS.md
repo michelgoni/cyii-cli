@@ -19,6 +19,7 @@ Runtime is stdlib-only; `.venv` only needs `pytest`.
 
 - One task per turn, triggered by the literal word `siguiente`.
 - Each task ends in one Conventional Commit, after the test suite passes.
+- Every task report ends with an explicit verdict: **finished** or **not finished**, and when not finished, exactly what is missing and whether it is blocked, deferred or simply pending. Never leave completion implicit.
 - Never `git push`, create a remote, install globally, or touch other repos.
 
 ## Hard constraints
