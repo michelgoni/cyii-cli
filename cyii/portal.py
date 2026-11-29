@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import html
 import re
+from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import List
+from typing import Dict, List, Optional
 from urllib.parse import urljoin
 
 BASE_URL = "https://oficinavirtual.canaldeisabelsegunda.es"
@@ -15,6 +16,12 @@ LOGIN_PATH = "/c/portal/login"
 
 EXPORT_CSV_RESOURCE = "/telelecturas/export-csv"
 
+# Field names the portal uses for the contract forms. The prefix carries a
+# per-instance identifier that changes between deployments, so only the suffix
+# is stable.
+CONTRACT_OPTION_SUFFIX = "_contractOption"
+CONTRACT_FORM_SUFFIX = "_contratoForm"
+
 
 class FormatError(RuntimeError):
     """The page did not contain the structure this CLI knows how to parse."""
@@ -23,6 +30,21 @@ class FormatError(RuntimeError):
 def is_login_location(location: str) -> bool:
     """True when a redirect points at the Liferay login page."""
     return LOGIN_PATH in (location or "")
+
+
+@dataclass(frozen=True)
+class Contract:
+    """One water contract offered by the portal."""
+
+    id: str
+
+
+@dataclass(frozen=True)
+class ContractSelection:
+    """The form submit that makes a contract the active one."""
+
+    action: str
+    fields: Dict[str, str]
 
 
 class _LinkCollector(HTMLParser):
@@ -61,3 +83,86 @@ def find_auth_token(page: str) -> str:
     if not match:
         raise FormatError("no Liferay auth token found on the page")
     return match.group(1)
+
+
+class _FormCollector(HTMLParser):
+    """Collects form actions and their fields, whatever the attribute order."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.forms: List[Dict[str, object]] = []
+        self._current: Optional[Dict[str, object]] = None
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "form":
+            self._current = {
+                "id": fields.get("id") or "",
+                "action": fields.get("action") or "",
+                "inputs": [],
+            }
+            self.forms.append(self._current)
+            return
+        if self._current is None:
+            return
+        if tag == "input":
+            inputs = self._current["inputs"]
+            assert isinstance(inputs, list)
+            inputs.append(fields)
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._current = None
+
+
+def _form_inputs(page: str) -> List[Dict[str, object]]:
+    collector = _FormCollector()
+    collector.feed(page)
+    collector.close()
+    return collector.forms
+
+
+def list_contracts(page: str) -> List[Contract]:
+    """Contracts offered on the page, in document order and deduplicated."""
+    found: List[str] = []
+    for form in _form_inputs(page):
+        inputs = form["inputs"]
+        assert isinstance(inputs, list)
+        for field in inputs:
+            name = str(field.get("name") or "")
+            value = str(field.get("value") or "").strip()
+            if name.endswith(CONTRACT_OPTION_SUFFIX) and value and value not in found:
+                found.append(value)
+    if not found:
+        raise FormatError("no contracts found on the page")
+    return [Contract(id=contract_id) for contract_id in found]
+
+
+def select_contract(page: str, contract_id: str) -> ContractSelection:
+    """Form submit that makes contract_id the active contract."""
+    offered = {contract.id for contract in list_contracts(page)}
+    if contract_id not in offered:
+        raise FormatError("that contract is not offered by the page")
+
+    for form in _form_inputs(page):
+        form_id = str(form["id"])
+        if not form_id.endswith(CONTRACT_FORM_SUFFIX):
+            continue
+        inputs = form["inputs"]
+        assert isinstance(inputs, list)
+        for field in inputs:
+            name = str(field.get("name") or "")
+            if name.endswith(CONTRACT_OPTION_SUFFIX):
+                action = html.unescape(str(form["action"]))
+                if not action:
+                    raise FormatError("the contract form has no action")
+                return ContractSelection(action=action, fields={name: contract_id})
+    raise FormatError("the contract form is missing its contract field")
+
+
+def csrf_token(source: str) -> str:
+    """p_auth token taken from a URL query or from the page itself."""
+    match = re.search(r"[?&;]p_auth=([A-Za-z0-9_\\-]+)", source)
+    if match:
+        return match.group(1)
+    return find_auth_token(source)

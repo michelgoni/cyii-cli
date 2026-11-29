@@ -134,3 +134,66 @@ def test_debug_dump_requires_a_session(monkeypatch, tmp_path):
     code = cli.main(["debug", "dump", "--page", "consumo", "--out", str(tmp_path)])
 
     assert code == cli.EXIT_SESSION
+
+
+def test_list_contracts_from_synthetic_page():
+    contracts = portal.list_contracts(read_fixture("consumo_page.html"))
+
+    assert [contract.id for contract in contracts] == ["999999999"]
+
+
+def test_list_contracts_survives_reordered_and_repeated_markup():
+    page = (
+        '<form id="otro">'
+        '<select name="_ovirtelelecturamodule_INSTANCE_x_contratosFiltro">'
+        '<option value="888888888">sintético</option>'
+        "</select>"
+        "</form>"
+        '<form id="_ovirwflistadocontratosmodule_INSTANCE_x_listadoContratoscab_contratoForm"'
+        ' action="https://portal.example/grupo?p_auth=SYNTH0009" method="post">'
+        '<input value="999999999" checked type="radio"'
+        ' name="_ovirwflistadocontratosmodule_INSTANCE_x_listadoContratoscab_contractOption">'
+        '<input type="radio" value="888888888"'
+        ' name="_ovirwflistadocontratosmodule_INSTANCE_x_listadoContratoscab_contractOption">'
+        '<input type="radio" value="999999999"'
+        ' name="_ovirwflistadocontratosmodule_INSTANCE_x_listadoContratoscab_contractOption">'
+        "</form>"
+    )
+
+    contracts = portal.list_contracts(page)
+
+    assert [contract.id for contract in contracts] == ["999999999", "888888888"]
+
+
+def test_list_contracts_raises_when_the_page_has_none():
+    with pytest.raises(portal.FormatError):
+        portal.list_contracts("<html><body>sin contratos</body></html>")
+
+
+def test_select_contract_returns_the_form_submit():
+    selection = portal.select_contract(read_fixture("consumo_page.html"), "999999999")
+
+    assert selection.action.startswith(portal.BASE_URL + "/group/ovir/consumo?")
+    assert "listadoContratoscab" in selection.action
+    assert "&amp;" not in selection.action
+    assert selection.fields == {
+        "_ovirwflistadocontratosmodule_INSTANCE_synth00con_listadoContratoscab_contractOption": "999999999"
+    }
+
+
+def test_select_contract_rejects_a_contract_the_page_does_not_offer():
+    with pytest.raises(portal.FormatError):
+        portal.select_contract(read_fixture("consumo_page.html"), "111111111")
+
+
+def test_csrf_token_can_come_from_a_query_string():
+    assert portal.csrf_token("https://portal.example/grupo?a=1&p_auth=ABC123") == "ABC123"
+
+
+def test_csrf_token_can_come_from_the_page():
+    assert portal.csrf_token(read_fixture("consumo_page.html")) == "SYNTH0001"
+
+
+def test_csrf_token_raises_when_the_page_has_none():
+    with pytest.raises(portal.FormatError):
+        portal.csrf_token("<html><body>nada</body></html>")
