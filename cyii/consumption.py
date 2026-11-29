@@ -6,12 +6,38 @@ import csv
 import datetime
 import io
 from dataclasses import dataclass
-from typing import List
+from typing import Dict, Iterator, List, Optional, Tuple
+
+from . import portal
+
+DAILY_FREQUENCY = "DIARIA"
+HOURLY_FREQUENCY = "HORARIA"
+HOURLY_LABEL = "Horaria"
+DATE_FORMAT = "%d/%m/%Y"
+HOUR_FORMAT = "%d/%m/%Y %H"
+
+LITERS_PER_M3 = 1000.0
+
+# The portal's own limits, both verified against the live site.
+MAX_WINDOW_DAYS = 30
+MAX_RANGE_DAYS = 183
+
+_REQUIRED_COLUMNS = ("Contrato", "Fecha/Hora", "Consumo (litros)", "Frecuencia")
 
 
 @dataclass(frozen=True)
 class Reading:
+    """One daily consumption value."""
+
     date: datetime.date
+    m3: float
+
+
+@dataclass(frozen=True)
+class HourlyReading:
+    """One hourly consumption value."""
+
+    ts: datetime.datetime
     m3: float
 
 
@@ -19,7 +45,16 @@ class ParseError(RuntimeError):
     """Raised when a consumption CSV export cannot be parsed."""
 
 
-_REQUIRED_COLUMNS = ("Contrato", "Fecha/Hora", "Consumo (litros)", "Frecuencia")
+class RangeError(ValueError):
+    """Raised when the requested date range is not acceptable."""
+
+
+class FetchError(RuntimeError):
+    """A transport-level failure that already knows its exit code."""
+
+    def __init__(self, message: str, exit_code: int = 1) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
 
 
 def _normalize(cell: str) -> str:
@@ -32,21 +67,21 @@ def _parse_number(raw: str) -> float:
     Accepts "559.47", "559,47", "1.234,56" and "1,234.56"; spaces and
     non-breaking spaces inside the number are ignored.
     """
-    s = raw.replace("\u00a0", " ").replace(" ", "").strip()
-    if not s:
+    number = raw.replace("\u00a0", " ").replace(" ", "").strip()
+    if not number:
         raise ValueError("empty number")
-    has_comma = "," in s
-    has_dot = "." in s
+    has_comma = "," in number
+    has_dot = "." in number
     if has_comma and has_dot:
         # Whichever separator appears last is the decimal separator.
-        if s.rfind(",") > s.rfind("."):
-            s = s.replace(".", "").replace(",", ".")
+        if number.rfind(",") > number.rfind("."):
+            number = number.replace(".", "").replace(",", ".")
         else:
-            s = s.replace(",", "")
+            number = number.replace(",", "")
     elif has_comma:
-        s = s.replace(",", ".")
+        number = number.replace(",", ".")
     try:
-        return float(s)
+        return float(number)
     except ValueError:
         raise ValueError("not a number: %r" % raw)
 
@@ -55,13 +90,36 @@ def _has_hour(value: str) -> bool:
     return ":" in value or len(value.split()) > 1
 
 
-def parse_csv(text: str) -> List[Reading]:
-    """Parse a daily consumption CSV export into readings.
+def _parse_liters(raw: str, line: int) -> float:
+    try:
+        liters = _parse_number(raw)
+    except ValueError:
+        raise ParseError(
+            "line %d: cannot parse consumption value %r as a number" % (line, raw)
+        ) from None
+    return round(liters / LITERS_PER_M3, 6)
 
-    The portal delivers liters with a dot decimal; they are converted to m3
-    here (m3 = round(liters / 1000.0, 6)) because that is what the schema
-    stores.
-    """
+
+def _parse_date(raw: str, line: int) -> datetime.date:
+    try:
+        return datetime.datetime.strptime(raw, DATE_FORMAT).date()
+    except ValueError:
+        raise ParseError(
+            "line %d: cannot parse date %r as dd/mm/yyyy" % (line, raw)
+        ) from None
+
+
+def _parse_hour(raw: str, line: int) -> datetime.datetime:
+    try:
+        return datetime.datetime.strptime(raw, HOUR_FORMAT)
+    except ValueError:
+        raise ParseError(
+            "line %d: cannot parse date/hour %r as dd/mm/yyyy HH" % (line, raw)
+        ) from None
+
+
+def _records(text: str) -> Iterator[Tuple[int, List[str], Dict[str, int]]]:
+    """Yield (line number, cells, column index) for every data row."""
     if text.startswith("\ufeff"):
         text = text[1:]
 
@@ -87,12 +145,9 @@ def parse_csv(text: str) -> List[Reading]:
 
     for column in _REQUIRED_COLUMNS:
         if _normalize(column) not in header:
-            raise ParseError(
-                "required column %r missing from the CSV header" % column
-            )
+            raise ParseError("required column %r missing from the CSV header" % column)
     index = {name: header.index(_normalize(name)) for name in _REQUIRED_COLUMNS}
 
-    readings = []
     for row in reader:
         if not row or all(not cell.strip() for cell in row):
             continue
@@ -101,39 +156,163 @@ def parse_csv(text: str) -> List[Reading]:
                 "line %d: row has %d cells but the header has %d"
                 % (reader.line_num, len(row), len(header))
             )
-        cells = [cell.strip() for cell in row]
+        yield reader.line_num, [cell.strip() for cell in row], index
 
-        raw_frequency = cells[index["Frecuencia"]]
-        if raw_frequency.upper() != "DIARIA":
+
+def parse_csv(text: str) -> List[Reading]:
+    """Parse a daily consumption CSV export into readings.
+
+    The portal delivers liters with a dot decimal; they are converted to m3
+    here (m3 = round(liters / 1000.0, 6)) because that is what the schema
+    stores.
+    """
+    readings: List[Reading] = []
+    for line, cells, index in _records(text):
+        frequency = cells[index["Frecuencia"]]
+        if frequency.upper() != DAILY_FREQUENCY:
             raise ParseError(
                 "line %d: Frecuencia is %r, not DIARIA: this looks like an"
-                " hourly export, use the hourly parser instead"
-                % (reader.line_num, raw_frequency)
+                " hourly export, use the hourly parser instead" % (line, frequency)
             )
-
         raw_date = cells[index["Fecha/Hora"]]
         if _has_hour(raw_date):
             raise ParseError(
                 "line %d: Fecha/Hora %r contains an hour: this looks like an"
-                " hourly export, not a daily one" % (reader.line_num, raw_date)
+                " hourly export, not a daily one" % (line, raw_date)
             )
-        try:
-            date = datetime.datetime.strptime(raw_date, "%d/%m/%Y").date()
-        except ValueError:
-            raise ParseError(
-                "line %d: cannot parse date %r as dd/mm/yyyy"
-                % (reader.line_num, raw_date)
+        readings.append(
+            Reading(
+                date=_parse_date(raw_date, line),
+                m3=_parse_liters(cells[index["Consumo (litros)"]], line),
             )
-
-        raw_liters = cells[index["Consumo (litros)"]]
-        try:
-            liters = _parse_number(raw_liters)
-        except ValueError:
-            raise ParseError(
-                "line %d: cannot parse consumption value %r as a number"
-                % (reader.line_num, raw_liters)
-            )
-
-        readings.append(Reading(date=date, m3=round(liters / 1000.0, 6)))
-
+        )
     return readings
+
+
+def parse_hourly_csv(text: str) -> List[HourlyReading]:
+    """Parse an hourly consumption CSV export into readings."""
+    readings: List[HourlyReading] = []
+    for line, cells, index in _records(text):
+        frequency = cells[index["Frecuencia"]]
+        if frequency.upper() != HOURLY_FREQUENCY:
+            raise ParseError(
+                "line %d: Frecuencia is %r, not HORARIA: this looks like a"
+                " daily export, not an hourly one" % (line, frequency)
+            )
+        raw_ts = cells[index["Fecha/Hora"]]
+        if not _has_hour(raw_ts):
+            raise ParseError(
+                "line %d: Fecha/Hora %r has no hour: this looks like a daily"
+                " export, not an hourly one" % (line, raw_ts)
+            )
+        readings.append(
+            HourlyReading(
+                ts=_parse_hour(raw_ts, line),
+                m3=_parse_liters(cells[index["Consumo (litros)"]], line),
+            )
+        )
+    return readings
+
+
+def window_bounds(
+    start: datetime.date, end: datetime.date, days: int = MAX_WINDOW_DAYS
+) -> List[Tuple[datetime.date, datetime.date]]:
+    """Split an inclusive range into contiguous windows of at most "days"."""
+    if end < start:
+        raise RangeError("the end date is before the start date")
+    if days < 1:
+        raise RangeError("a window needs at least one day")
+
+    windows: List[Tuple[datetime.date, datetime.date]] = []
+    cursor = start
+    while cursor <= end:
+        window_end = min(cursor + datetime.timedelta(days=days - 1), end)
+        windows.append((cursor, window_end))
+        cursor = window_end + datetime.timedelta(days=1)
+    return windows
+
+
+def build_hourly_fields(
+    form: "portal.SearchForm",
+    start: datetime.date,
+    end: datetime.date,
+    contract_id: Optional[str] = None,
+) -> Dict[str, str]:
+    """Form fields that make the portal serve the window asked for."""
+    prefix = "_" + form.portlet_id
+    fields = {
+        prefix + "_fechaDesde": start.isoformat(),
+        prefix + "_fechaHasta": end.isoformat(),
+        prefix + "_periodicidad": HOURLY_LABEL,
+    }
+    if contract_id:
+        fields[prefix + "_contratosFiltro"] = contract_id
+    return fields
+
+
+def _raise_for_failure(response, what: str) -> None:
+    if response.status == 200:
+        if portal.is_login_page(response.url, response.text):
+            raise FetchError(
+                "the portal answered with its login page instead of the %s: the"
+                " session expired, capture a new cookie" % what,
+                3,
+            )
+        return
+    if 300 <= response.status < 400:
+        raise FetchError(
+            "the session expired while reading the %s; capture a new cookie" % what, 3
+        )
+    if response.status in (403, 429):
+        raise FetchError(
+            "the portal blocked or rate-limited the %s (HTTP %d); wait 30 s"
+            % (what, response.status),
+            5,
+        )
+    raise FetchError("%s: the portal answered HTTP %d" % (what, response.status), 1)
+
+
+def fetch_hourly(
+    start: datetime.date,
+    end: datetime.date,
+    transport,
+    contract_id: Optional[str] = None,
+) -> List[HourlyReading]:
+    """Download hourly consumption for an inclusive range, window by window.
+
+    The portal serves hourly data as a CSV resource whose date filter must be
+    set first with a form POST, so every window costs one POST plus one GET.
+    Readings are deduplicated by timestamp and returned in time order.
+    """
+    if end < start:
+        raise RangeError("the end date is before the start date")
+    requested = (end - start).days + 1
+    if requested > MAX_RANGE_DAYS:
+        raise RangeError(
+            "the portal only keeps about %d days of consumption; %d days were"
+            " requested, split the range" % (MAX_RANGE_DAYS, requested)
+        )
+
+    page = transport.get(portal.CONSUMPTION_URL)
+    _raise_for_failure(page, "consumption page")
+
+    form = portal.consumption_search_form(page.text)
+    csv_url = portal.find_export_csv_url(page.text)
+
+    merged: Dict[datetime.datetime, HourlyReading] = {}
+    for window_start, window_end in window_bounds(start, end):
+        selection = transport.post(
+            form.action,
+            build_hourly_fields(form, window_start, window_end, contract_id),
+        )
+        _raise_for_failure(selection, "consumption search")
+
+        download = transport.get(csv_url)
+        _raise_for_failure(download, "consumption CSV")
+        if "text/csv" not in download.header("content-type"):
+            raise portal.FormatError("the consumption download is not a CSV file")
+
+        for reading in parse_hourly_csv(download.text):
+            merged.setdefault(reading.ts, reading)
+
+    return sorted(merged.values(), key=lambda reading: reading.ts)

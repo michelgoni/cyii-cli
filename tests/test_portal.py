@@ -197,3 +197,15 @@ def test_csrf_token_can_come_from_the_page():
 def test_csrf_token_raises_when_the_page_has_none():
     with pytest.raises(portal.FormatError):
         portal.csrf_token("<html><body>nada</body></html>")
+
+def test_consumption_search_form_from_synthetic_page():
+    form = portal.consumption_search_form(read_fixture("consumo_page.html"))
+
+    assert form.portlet_id == "ovirtelelecturamodule_INSTANCE_synth00tele"
+    assert form.action.startswith(portal.BASE_URL + "/group/ovir/consumo?")
+    assert "buscarForm" in form.action
+
+
+def test_consumption_search_form_raises_when_missing():
+    with pytest.raises(portal.FormatError):
+        portal.consumption_search_form("<html><body>sin formulario</body></html>")

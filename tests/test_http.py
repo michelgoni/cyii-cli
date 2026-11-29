@@ -6,7 +6,8 @@ import ssl
 
 import pytest
 
-from cyii.http import CERT_PATH, build_ssl_context, fetch
+from cyii import http
+from cyii.http import CERT_PATH, Response, build_ssl_context, fetch
 
 PORTAL_HOME = "https://oficinavirtual.canaldeisabelsegunda.es/"
 INTERMEDIATE_CN = "Sectigo Public Server Authentication CA OV R36"
@@ -37,3 +38,51 @@ def test_fetch_homepage_live():
     response = fetch(PORTAL_HOME)
 
     assert response.status == 200
+
+def test_transport_sends_cookies_and_user_agent(monkeypatch):
+    calls = []
+
+    def fake_fetch(url, **kwargs):
+        calls.append((url, kwargs))
+        return Response(200, url, {}, b"")
+
+    monkeypatch.setattr(http, "fetch", fake_fetch)
+    transport = http.Transport({"JSESSIONID": "fake-value"}, "UA/1", min_interval=0)
+
+    transport.get("https://portal.example/a")
+
+    assert calls[0][0] == "https://portal.example/a"
+    assert calls[0][1]["cookies"] == {"JSESSIONID": "fake-value"}
+    assert calls[0][1]["headers"] == {"User-Agent": "UA/1"}
+    assert calls[0][1]["method"] == "GET"
+
+
+def test_transport_posts_form_fields(monkeypatch):
+    calls = []
+
+    def fake_fetch(url, **kwargs):
+        calls.append((url, kwargs))
+        return Response(200, url, {}, b"")
+
+    monkeypatch.setattr(http, "fetch", fake_fetch)
+    transport = http.Transport({"JSESSIONID": "fake-value"}, "UA/1", min_interval=0)
+
+    transport.post("https://portal.example/a", {"p_p_lifecycle": "1"})
+
+    assert calls[0][1]["method"] == "POST"
+    assert calls[0][1]["data"] == {"p_p_lifecycle": "1"}
+
+def test_transport_does_not_follow_redirects_by_default(monkeypatch):
+    calls = []
+
+    def fake_fetch(url, **kwargs):
+        calls.append(kwargs)
+        return Response(200, url, {}, b"")
+
+    monkeypatch.setattr(http, "fetch", fake_fetch)
+    transport = http.Transport({"JSESSIONID": "fake-value"}, "UA/1", min_interval=0)
+
+    transport.get("https://portal.example/a")
+    transport.post("https://portal.example/a", {"a": "1"})
+
+    assert [call["follow_redirects"] for call in calls] == [False, False]

@@ -134,3 +134,58 @@ def fetch(
                 time.sleep(RETRY_BACKOFF_SECONDS)
 
     raise HttpError(f"request to {url} failed after {MAX_ATTEMPTS} attempts: {last_error}")
+
+
+RATE_LIMIT_SECONDS = 1.0
+
+
+class Transport:
+    """Cookie-bound GET/POST that keeps the portal politeness delay."""
+
+    def __init__(
+        self,
+        cookies: Mapping[str, str],
+        user_agent: str,
+        *,
+        min_interval: float = RATE_LIMIT_SECONDS,
+    ) -> None:
+        self._cookies = dict(cookies)
+        self._headers = {"User-Agent": user_agent}
+        self._min_interval = min_interval
+        self._last_call = 0.0
+
+    def get(self, url: str, *, follow_redirects: bool = False) -> Response:
+        return self._call(url, follow_redirects=follow_redirects)
+
+    def post(
+        self,
+        url: str,
+        fields: Mapping[str, str],
+        *,
+        follow_redirects: bool = False,
+    ) -> Response:
+        return self._call(
+            url, method="POST", data=fields, follow_redirects=follow_redirects
+        )
+
+    def _call(
+        self,
+        url: str,
+        method: str = "GET",
+        data=None,
+        follow_redirects: bool = False,
+    ) -> Response:
+        elapsed = time.monotonic() - self._last_call
+        if elapsed < self._min_interval:
+            time.sleep(self._min_interval - elapsed)
+        try:
+            return fetch(
+                url,
+                cookies=self._cookies,
+                method=method,
+                data=data,
+                headers=self._headers,
+                follow_redirects=follow_redirects,
+            )
+        finally:
+            self._last_call = time.monotonic()

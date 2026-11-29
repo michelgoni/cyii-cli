@@ -7,12 +7,13 @@ import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Dict, List, Optional
-from urllib.parse import urljoin
+from urllib.parse import unquote, urljoin
 
 BASE_URL = "https://oficinavirtual.canaldeisabelsegunda.es"
 CONSUMPTION_URL = BASE_URL + "/group/ovir/consumo"
 INVOICES_URL = BASE_URL + "/group/ovir/facturas-y-consumo"
 LOGIN_PATH = "/c/portal/login"
+LOGIN_PORTLET = "com_vass_cyii_ovir_login_module"
 
 EXPORT_CSV_RESOURCE = "/telelecturas/export-csv"
 
@@ -30,6 +31,15 @@ class FormatError(RuntimeError):
 def is_login_location(location: str) -> bool:
     """True when a redirect points at the Liferay login page."""
     return LOGIN_PATH in (location or "")
+
+
+def is_login_page(url: str, page: str) -> bool:
+    """True when the portal answered with its login form instead of the data.
+
+    Liferay sometimes returns 200 with the login portlet rather than a 302, so
+    a status check alone would mistake an expired session for a broken page.
+    """
+    return "/login" in (url or "") or LOGIN_PORTLET in (page or "")
 
 
 @dataclass(frozen=True)
@@ -166,3 +176,24 @@ def csrf_token(source: str) -> str:
     if match:
         return match.group(1)
     return find_auth_token(source)
+
+
+@dataclass(frozen=True)
+class SearchForm:
+    """The POST that tells the consumption portlet which window to serve."""
+
+    action: str
+    portlet_id: str
+
+
+def consumption_search_form(page: str) -> SearchForm:
+    """Form action and portlet instance of the consumption search form."""
+    for form in _form_inputs(page):
+        action = html.unescape(str(form["action"]))
+        if "buscarForm" not in action:
+            continue
+        match = re.search(r"[?&]p_p_id=([^&]+)", action)
+        if not match:
+            raise FormatError("the consumption search form has no portlet id")
+        return SearchForm(action=action, portlet_id=unquote(match.group(1)))
+    raise FormatError("no consumption search form found on the page")
