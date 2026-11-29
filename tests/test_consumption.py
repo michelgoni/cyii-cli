@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from cyii import portal
+from cyii import auth, config, http, portal
 from cyii.consumption import (
     FetchError,
     HourlyReading,
@@ -331,6 +331,15 @@ def test_fetch_hourly_reports_an_expired_session():
     assert info.value.exit_code == 3
 
 
+def test_fetch_hourly_reports_an_expired_session_on_401():
+    transport = make_transport(csv=401)
+
+    with pytest.raises(FetchError) as info:
+        fetch_hourly(datetime.date(2027, 1, 5), datetime.date(2027, 1, 6), transport)
+
+    assert info.value.exit_code == 3
+
+
 def test_fetch_hourly_reports_a_rate_limit():
     transport = make_transport(post=429)
 
@@ -355,3 +364,26 @@ def test_fetch_hourly_reports_an_expired_session_behind_a_login_page():
         fetch_hourly(datetime.date(2027, 1, 5), datetime.date(2027, 1, 6), transport)
 
     assert info.value.exit_code == 3
+
+@pytest.mark.live
+def test_fetch_hourly_live():
+    """Real portal, real session: three requests for a two-day window."""
+    try:
+        session = auth.load_session()
+    except (auth.SessionMissing, auth.SessionMalformed, config.ConfigError):
+        pytest.skip("no stored session to validate against the portal")
+
+    transport = http.Transport(session.cookies, session.user_agent, min_interval=1.2)
+    end = datetime.date.today()
+    start = end - datetime.timedelta(days=2)
+
+    try:
+        readings = fetch_hourly(start, end, transport)
+    except FetchError as exc:
+        if exc.exit_code == 3:
+            pytest.skip("session expired: capture a new cookie")
+        raise
+
+    assert readings, "the portal returned no hourly readings"
+    assert all(start <= reading.ts.date() <= end for reading in readings)
+    assert len({reading.ts for reading in readings}) == len(readings)

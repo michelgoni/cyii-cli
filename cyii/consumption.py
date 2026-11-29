@@ -250,6 +250,12 @@ def build_hourly_fields(
 
 
 def _raise_for_failure(response, what: str) -> None:
+    if response.status in (401, 419):
+        raise FetchError(
+            "the portal rejected the session while reading the %s (HTTP %d):"
+            " capture a new cookie" % (what, response.status),
+            3,
+        )
     if response.status == 200:
         if portal.is_login_page(response.url, response.text):
             raise FetchError(
