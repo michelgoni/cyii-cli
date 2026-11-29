@@ -448,7 +448,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `110 passed, 4 deselected`.
+Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `130 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -459,11 +459,13 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 4 — Consumo diario | `88752ca` | hecho |
 | 5 — Consumo horario | `e32875f` | hecho · `Transport` con límite de 1 req/s |
 | 6 — Almacén | `855d438` | hecho |
-| 7 a 12 | — | pendientes (siguiente: 7) |
+| 7 — Facturas | `acc4667` | hecho |
+| 8 a 12 | — | pendientes (siguiente: 8) |
 
 Notas de ejecución:
 
 - La 3 y la 4 se hicieron en paralelo por decisión de Michel; los commits conservan el orden del plan.
+- Decisiones de la Tarea 7 (facturas): la tabla se parsea por **nombre de columna**, no por posición, para que un reordenado del HTML no rompa; la fila se identifica por las columnas `FACTURA`/`CONTRATO`, nunca por el `id` del `<tr>` (que repite el contrato); el PDF se localiza por el texto del enlace (`Descarga en PDF`), no por `_facturaId`, que llega cifrado y no coincide con el número visible; el PDF se valida antes de sustituir nada (`Content-Type: application/pdf` y cabecera `%PDF`), porque el portal responde 200 con la página de login cuando la sesión caduca; se salta la descarga si el fichero ya existe y no se pasa `force`; `parse_number` y `raise_for_failure` pasan de privadas a públicas en `consumption.py` para no duplicar el parseo decimal ni el mapeo de códigos de salida.
 - Decisiones de la Tarea 6 (almacén): `ts` se guarda como texto ISO 8601 (`2027-01-01` diario, `2027-01-01T03:00:00` horario); `PRAGMA user_version = 1` y `SchemaError` si el fichero viene de una versión más nueva; el fichero se crea con permisos `0600` y el directorio con `0700`; `upsert_readings` acepta `force` (la bandera `--force` de la CLI llega con `sync`), deduplica por timestamp dentro del lote y no toca valores ya guardados; `gaps` devuelve días sin fila de esa granularidad.
 - Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
 - Pendiente de medir: vida real de la sesión inactiva, entre la Tarea 11 y la 12. Decide si el `LaunchAgent` se instala o el `sync` se lanza a mano.
