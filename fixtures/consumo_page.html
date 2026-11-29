@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html class="ovir-style ltr" dir="ltr" lang="es-ES">
+<head>
+	<meta charset="utf-8">
+	<title>Telelecturas - Oficina Virtual - Canal de Isabel II</title>
+	<script type="text/javascript">
+		Liferay.authToken = 'SYNTH0001';
+	</script>
+</head>
+<body class="pública sintética">
+<div id="telelectura_filtros">
+	<form id="_ovirtelelecturamodule_INSTANCE_synth00tele_buscaForm"
+		action="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/consumo?p_p_id=ovirtelelecturamodule_INSTANCE_synth00tele&amp;p_p_lifecycle=1&amp;p_p_state=normal&amp;p_p_mode=view&amp;_ovirtelelecturamodule_INSTANCE_synth00tele_javax.portlet.action=/telelectura/buscarForm&amp;p_auth=SYNTH0001"
+		method="post">
+		<div class="filter-item">
+			<label for="fechaDesde">FECHA DESDE</label>
+			<input class="form-control" type="date" name="_ovirtelelecturamodule_INSTANCE_synth00tele_fechaDesde" id="fechaDesde" value="2027-01-01">
+		</div>
+		<div class="filter-item">
+			<label for="fechaHasta">FECHA HASTA</label>
+			<input class="form-control" type="date" name="_ovirtelelecturamodule_INSTANCE_synth00tele_fechaHasta" id="fechaHasta" value="2027-01-30">
+		</div>
+		<div class="filter-item">
+			<label for="selectPeriodicidad">PERIODICIDAD</label>
+			<select class="form-control" name="_ovirtelelecturamodule_INSTANCE_synth00tele_periodicidad" id="selectPeriodicidad">
+				<option value="Horaria" >Horaria</option>
+				<option value="Diaria" selected>Diaria</option>
+				<option value="Semanal" >Semanal</option>
+				<option value="Mensual" >Mensual</option>
+				<option value="Bimestral" >Bimestral</option>
+				<option value="Semestral" >Semestral</option>
+				<option value="Anual" >Anual</option>
+			</select>
+		</div>
+		<div class="filter-item">
+			<label for="contratosSelect">CONTRATO</label>
+			<select class="form-control" name="_ovirtelelecturamodule_INSTANCE_synth00tele_contratosFiltro" id="contratosSelect">
+				<option value="999999999" selected="selected">999999999 - CALLE FICTICIA 001 PISO 1 LETRA A 28000 MADRID MADRID</option>
+			</select>
+		</div>
+		<div class="filter-item filter-item_custom filtro-comparacion__check">
+			<div class="custom-control custom-checkbox">
+				<input class="custom-control-input" id="ocultas" name="_ovirtelelecturamodule_INSTANCE_synth00tele_ocultas" type="checkbox" >
+				<label class="custom-control-label" for="ocultas">COMPARAR CONSUMO</label>
+			</div>
+		</div>
+		<div class="filter-item filtro-comparacion__fecha">
+			<input class="form-control" type="date" name="_ovirtelelecturamodule_INSTANCE_synth00tele_fechaDesde2" id="fechaDesde2" value="">
+			<input class="form-control" type="date" name="_ovirtelelecturamodule_INSTANCE_synth00tele_fechaHasta2" id="fechaHasta2" value="">
+		</div>
+		<input type="hidden" name="_ovirtelelecturamodule_INSTANCE_synth00tele_back" value="">
+		<input type="hidden" name="_ovirtelelecturamodule_INSTANCE_synth00tele_prorrateado" value="">
+		<input type="hidden" name="_ovirtelelecturamodule_INSTANCE_synth00tele_valor-prorrateado" value="">
+		<button type="submit" class="btn btn-primary">Buscar</button>
+	</form>
+	<form id="_ovirwflistadocontratosmodule_INSTANCE_synth00con_listadoContratoscab_contratoForm"
+		action="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/consumo?p_p_id=ovirwflistadocontratosmodule_INSTANCE_synth00con_listadoContratoscab&amp;p_p_lifecycle=1&amp;p_p_state=normal&amp;p_p_mode=view&amp;p_auth=SYNTH0001"
+		method="post">
+		<input class="radio-form d-none" type="radio" name="_ovirwflistadocontratosmodule_INSTANCE_synth00con_listadoContratoscab_contractOption" id="contract-999999999" value="999999999"  checked  >
+	</form>
+</div>
+<div class="modal-body">
+	<h1></h1>
+	<div class="valid-password">
+		<p id="limiteFechaExport" class="invalid font-weight-bold d-none">Para exportar el informe el período podrá ser como máximo de 30 días.</p>
+		<p id="periodicidadExport" class="invalid font-weight-bold d-none">Para descargar el informe dinámico, debe seleccionar una periodicidad horaria.</p>
+	</div>
+</div>
+<div id="telelectura_descarga">
+	<div class="row">
+		<p id="descargas" class="col-sm-8 col-12 ml-auto table-download-list"> Descargar el listado en
+			<a href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/consumo?p_p_id=ovirtelelecturamodule_INSTANCE_synth00tele&amp;p_p_lifecycle=2&amp;p_p_state=normal&amp;p_p_mode=view&amp;p_p_resource_id=%2Ftelelecturas%2Fexport-csv&amp;p_p_cacheability=cacheLevelPage&amp;_ovirtelelecturamodule_INSTANCE_synth00tele_fileFormat=CSV" onclick="sendTelelectura(this);return true;" title="Listado de consumos"> CSV </a>
+			<a data-toggle="modal" data-target="#info_export_grafico" id="exportarGraficoBtn" href="" onclick="sendTelelectura(this);return true;" title="Gráfico de consumo"> Excel </a>
+			<a data-toggle="modal" data-target="#info_vinculacion" id="exportarInformeBtn" href="" onclick="sendTelelectura(this);return true;" title="Informe detallado de consumos horarios"> Informe dinámico </a>
+		</p>
+		<a class="d-none" id="exportarInformeLink" href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/consumo?p_p_id=ovirtelelecturamodule_INSTANCE_synth00tele&amp;p_p_lifecycle=2&amp;p_p_state=normal&amp;p_p_mode=view&amp;p_p_resource_id=%2Ftelelecturas%2FexportInforme&amp;p_p_cacheability=cacheLevelPage&amp;_ovirtelelecturamodule_INSTANCE_synth00tele_fileFormat=XLSX"></a>
+	</div>
+</div>
+<p class="explicacion">El consumo se reparte entre las fracciones diarias afectadas. Para poder calcularlo se recurre al índice superior e inferior más inmediato.</p>
+</body>
+</html>

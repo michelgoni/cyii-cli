@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html class="ovir-style ltr" dir="ltr" lang="es-ES">
+<head>
+	<meta charset="utf-8">
+	<title>Factura electrónica - Oficina Virtual - Canal de Isabel II</title>
+	<script type="text/javascript">
+		Liferay.authToken = 'SYNTH0002';
+	</script>
+</head>
+<body class="pública sintética">
+<div id="facturas_filtros">
+	<form id="_ovirwflistadocontratosmodule_INSTANCE_synth00con_listadoContratoscab_contratoForm"
+		action="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=ovirwflistadocontratosmodule_INSTANCE_synth00con_listadoContratoscab&amp;p_p_lifecycle=1&amp;p_p_state=normal&amp;p_p_mode=view&amp;p_auth=SYNTH0002"
+		method="post">
+		<input class="radio-form d-none" type="radio" name="_ovirwflistadocontratosmodule_INSTANCE_synth00con_listadoContratoscab_contractOption" id="contract-999999999" value="999999999"  checked  >
+	</form>
+	<form id="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_buscaForm"
+		action="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=ovirlistadofacturaconsumomodule_INSTANCE_synth00fact&amp;p_p_lifecycle=1&amp;p_p_state=normal&amp;p_p_mode=view&amp;p_auth=SYNTH0002"
+		method="post">
+		<select class="form-control" name="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_contratosFiltro" id="contratosSelect">
+			<option value="999999999" selected="selected">999999999 - CALLE FICTICIA 001 PISO 1 LETRA A 28000 MADRID MADRID</option>
+		</select>
+		<select class="form-control" name="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_estado" id="estadoSelect">
+			<option value="">TODAS</option>
+			<option value="Pagada">Pagada</option>
+			<option value="Pendiente">Pendiente</option>
+		</select>
+		<input class="form-control" type="date" name="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_fechaDesde" id="fechaDesde" value="">
+		<input class="form-control" type="date" name="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_fechaHasta" id="fechaHasta" value="">
+	</form>
+</div>
+<div class="table-responsive">
+	<table class="table table-facturas table-facturas1">
+		<thead>
+			<tr>
+				<th>CONTRATO</th>
+				<th>FECHA</th>
+				<th>IMPORTE</th>
+				<th>CONSUMO</th>
+				<th>LECTURA</th>
+				<th>FACTURA</th>
+				<th>TIPO</th>
+				<th>PERIODO FACTURADO</th>
+				<th>CÁLCULO</th>
+				<th>ESTADO</th>
+				<th></th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody>
+			<tr id='999999999'>
+				<td>999999999</td>
+				<td class="__fechaEmision">03/03/2027</td>
+				<td>21,45 &euro;</td>
+				<td>8 m<sup>3</sup></td>
+				<td>204 m<sup>3</sup></td>
+				<td>270000000001</td>
+				<td>C</td>
+				<td>01/01/2027 - 02/03/2027</td>
+				<td>DIFERENCIA DE ÍNDICES</td>
+				<td id="estado1">Pagada</td>
+				<td></td>
+				<td></td>
+				<td>
+					<div class="dropdown">
+						<a class="dropdown-toggle" href="#" id="dropdownFactura-1" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><span class="icon-ico-options-big pl-2"></span></a>
+						<div class="dropdown-menu dropdown-factura" aria-labelledby="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_dropdownFactura-desktop-0">
+							<a class="dropdown-item" href="/group/ovir/contratos/revision-de-factura?idFactura=270000000001&amp;idContrato=999999999"><span class="icon-ico-claim-small_optionlist_invoice"></span> Revisar factura </a>
+							<a class="dropdown-item" href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=SYNTHENCRYPTEDP0RT13T1&amp;p_p_lifecycle=SYNTHLIFECYCLE1&amp;p_p_state=SYNTHSTATE1&amp;p_p_mode=SYNTHMODE1&amp;p_p_resource_id=SYNTHRESOURCE1&amp;p_p_cacheability=SYNTHCACHE1&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_facturaId=SYNTHFACTURA1&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_formato=SYNTHFORMAT1&amp;shuo=1" target="_blank" onclick="sendGTMDocumentos(this);return true;"><span class="icon-ico-download-small_optionlist_invoice"></span> Descarga Factura-e </a>
+							<a class="dropdown-item" href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=SYNTHENCRYPTEDP0RT13T1&amp;p_p_lifecycle=SYNTHLIFECYCLE1&amp;p_p_state=SYNTHSTATE1&amp;p_p_mode=SYNTHMODE1&amp;p_p_resource_id=SYNTHRESOURCE1&amp;p_p_cacheability=SYNTHCACHE1&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_facturaId=SYNTHFACTURA1&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_formato=SYNTHFORMAT2&amp;shuo=1" target="_blank" onclick="sendGTMDocumentos(this);return true;"><span class="icon-ico-download-small_optionlist_invoice"></span> Descarga en PDF </a>
+						</div>
+					</div>
+				</td>
+			</tr>
+			<tr id='999999999'>
+				<td>999999999</td>
+				<td class="__fechaEmision">04/01/2027</td>
+				<td>19,16 &euro;</td>
+				<td>5 m<sup>3</sup></td>
+				<td>196 m<sup>3</sup></td>
+				<td>270000000002</td>
+				<td>C</td>
+				<td>02/11/2026 - 31/12/2026</td>
+				<td>ESTIMACIÓN</td>
+				<td id="estado2">Pagada</td>
+				<td></td>
+				<td></td>
+				<td>
+					<div class="dropdown">
+						<a class="dropdown-toggle" href="#" id="dropdownFactura-2" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><span class="icon-ico-options-big pl-2"></span></a>
+						<div class="dropdown-menu dropdown-factura" aria-labelledby="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_dropdownFactura-desktop-1">
+							<a class="dropdown-item" href="/group/ovir/contratos/revision-de-factura?idFactura=270000000002&amp;idContrato=999999999"><span class="icon-ico-claim-small_optionlist_invoice"></span> Revisar factura </a>
+							<a class="dropdown-item" href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=SYNTHENCRYPTEDP0RT13T1&amp;p_p_lifecycle=SYNTHLIFECYCLE2&amp;p_p_state=SYNTHSTATE2&amp;p_p_mode=SYNTHMODE2&amp;p_p_resource_id=SYNTHRESOURCE2&amp;p_p_cacheability=SYNTHCACHE2&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_facturaId=SYNTHFACTURA2&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_formato=SYNTHFORMAT3&amp;shuo=1" target="_blank" onclick="sendGTMDocumentos(this);return true;"><span class="icon-ico-download-small_optionlist_invoice"></span> Descarga en PDF </a>
+						</div>
+					</div>
+				</td>
+			</tr>
+			<tr id='999999999'>
+				<td>999999999</td>
+				<td class="__fechaEmision">03/11/2026</td>
+				<td>24,02 &euro;</td>
+				<td>9 m<sup>3</sup></td>
+				<td>191 m<sup>3</sup></td>
+				<td>270000000003</td>
+				<td>C</td>
+				<td>02/09/2026 - 01/11/2026</td>
+				<td>DIFERENCIA DE ÍNDICES</td>
+				<td id="estado3">Pagada</td>
+				<td></td>
+				<td></td>
+				<td>
+					<div class="dropdown">
+						<a class="dropdown-toggle" href="#" id="dropdownFactura-3" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><span class="icon-ico-options-big pl-2"></span></a>
+						<div class="dropdown-menu dropdown-factura" aria-labelledby="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_dropdownFactura-desktop-2">
+							<a class="dropdown-item" href="/group/ovir/contratos/revision-de-factura?idFactura=270000000003&amp;idContrato=999999999"><span class="icon-ico-claim-small_optionlist_invoice"></span> Revisar factura </a>
+							<a class="dropdown-item" href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=SYNTHENCRYPTEDP0RT13T1&amp;p_p_lifecycle=SYNTHLIFECYCLE3&amp;p_p_state=SYNTHSTATE3&amp;p_p_mode=SYNTHMODE3&amp;p_p_resource_id=SYNTHRESOURCE3&amp;p_p_cacheability=SYNTHCACHE3&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_facturaId=SYNTHFACTURA3&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_formato=SYNTHFORMAT4&amp;shuo=1" target="_blank" onclick="sendGTMDocumentos(this);return true;"><span class="icon-ico-download-small_optionlist_invoice"></span> Descarga en PDF </a>
+						</div>
+					</div>
+				</td>
+			</tr>
+			<tr id='999999999'>
+				<td>999999999</td>
+				<td class="__fechaEmision">02/09/2026</td>
+				<td>18,77 &euro;</td>
+				<td>4 m<sup>3</sup></td>
+				<td></td>
+				<td>270000000004</td>
+				<td>C</td>
+				<td>06/07/2026 - 01/09/2026</td>
+				<td>ESTIMACIÓN</td>
+				<td id="estado4">Pendiente</td>
+				<td></td>
+				<td></td>
+				<td>
+					<div class="dropdown">
+						<a class="dropdown-toggle" href="#" id="dropdownFactura-4" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><span class="icon-ico-options-big pl-2"></span></a>
+						<div class="dropdown-menu dropdown-factura" aria-labelledby="_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_dropdownFactura-desktop-3">
+							<a class="dropdown-item" href="/group/ovir/contratos/revision-de-factura?idFactura=270000000004&amp;idContrato=999999999"><span class="icon-ico-claim-small_optionlist_invoice"></span> Revisar factura </a>
+							<a class="dropdown-item" href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=SYNTHENCRYPTEDP0RT13T1&amp;p_p_lifecycle=SYNTHLIFECYCLE4&amp;p_p_state=SYNTHSTATE4&amp;p_p_mode=SYNTHMODE4&amp;p_p_resource_id=SYNTHRESOURCE4&amp;p_p_cacheability=SYNTHCACHE4&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_facturaId=SYNTHFACTURA4&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_formato=SYNTHFORMAT5&amp;shuo=1" target="_blank" onclick="sendGTMDocumentos(this);return true;"><span class="icon-ico-download-small_optionlist_invoice"></span> Descarga en PDF </a>
+						</div>
+					</div>
+				</td>
+			</tr>
+		</tbody>
+	</table>
+</div>
+<div class="row">
+	<div class="col-6">
+		<button type="button" id="moreItems1" class="btn btn-white">Ver más</button>
+	</div>
+	<div class="col-6 table-download-list">
+		<p id="descargas" class="ml-auto p-2"> Descargar el listado en
+			<a href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=ovirlistadofacturaconsumomodule_INSTANCE_synth00fact&amp;p_p_lifecycle=2&amp;p_p_state=normal&amp;p_p_mode=view&amp;p_p_resource_id=%2FlistadoFacturasConsumo%2Fexport&amp;p_p_cacheability=cacheLevelPage&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_fileFormat=XLS" onclick="sendGTMDocumentos(this);return true;"> Excel </a>
+			<a href="https://oficinavirtual.canaldeisabelsegunda.es/group/ovir/facturas-y-consumo?p_p_id=ovirlistadofacturaconsumomodule_INSTANCE_synth00fact&amp;p_p_lifecycle=2&amp;p_p_state=normal&amp;p_p_mode=view&amp;p_p_resource_id=%2FlistadoFacturasConsumo%2Fexport&amp;p_p_cacheability=cacheLevelPage&amp;_ovirlistadofacturaconsumomodule_INSTANCE_synth00fact_fileFormat=XML" onclick="sendGTMDocumentos(this);return true;"> XML </a>
+		</p>
+	</div>
+</div>
+<a class="dropdown-item download-btn" href="#" download> Descargar PDF </a>
+</body>
+</html>

@@ -7,10 +7,14 @@ Exit codes: 0 ok, 1 generic error, 2 bad usage, 3 expired session,
 from __future__ import annotations
 
 import argparse
+import os
 import sys
-from typing import List, Optional
+import time
+from pathlib import Path
+from typing import List, Optional, Tuple
 
-from . import auth, config
+from . import auth, config, portal
+from .http import Response, fetch
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -23,24 +27,51 @@ CAPTURE_HINT = (
     "captura una cookie nueva del navegador y ejecuta: pbpaste | cyii auth set"
 )
 
+DUMP_PAGES = {"consumo": portal.CONSUMPTION_URL, "facturas": portal.INVOICES_URL}
+
+# The portal is hand-built HTML with no API contract: never hammer it.
+RATE_LIMIT_SECONDS = 1.0
+
 
 def _error(message: str) -> None:
     print(f"cyii: {message}", file=sys.stderr)
 
 
-def cmd_auth_status(args: argparse.Namespace) -> int:
-    del args
+def _session_or_exit() -> Tuple[Optional[auth.Session], int]:
     try:
-        session = auth.load_session()
+        return auth.load_session(), EXIT_OK
     except auth.SessionMissing as exc:
         _error(f"{exc}; {CAPTURE_HINT}")
-        return EXIT_SESSION
+        return None, EXIT_SESSION
     except auth.SessionMalformed as exc:
         _error(f"sesión ilegible ({exc}); {CAPTURE_HINT}")
-        return EXIT_SESSION
+        return None, EXIT_SESSION
     except config.ConfigError as exc:
         _error(str(exc))
-        return EXIT_ERROR
+        return None, EXIT_ERROR
+
+
+def _http_failure(action: str, response: Response) -> int:
+    if response.status in (403, 429):
+        _error(f"el portal ha bloqueado o limitado la petición (HTTP {response.status}); espera 30 s")
+        return EXIT_BLOCKED
+    if 300 <= response.status < 400:
+        _error("la sesión ha caducado a mitad de la operación; captura una cookie nueva")
+        return EXIT_SESSION
+    _error(f"{action}: el portal respondió HTTP {response.status}")
+    return EXIT_ERROR
+
+
+def _write_private(path: Path, payload: bytes) -> None:
+    path.write_bytes(payload)
+    os.chmod(path, config.FILE_MODE)
+
+
+def cmd_auth_status(args: argparse.Namespace) -> int:
+    del args
+    session, code = _session_or_exit()
+    if session is None:
+        return code
 
     result = auth.validate_session(session)
     if result.status == auth.STATUS_VALID:
@@ -91,6 +122,53 @@ def cmd_auth_set(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_debug_dump(args: argparse.Namespace) -> int:
+    session, code = _session_or_exit()
+    if session is None:
+        return code
+
+    out_dir = Path(args.out)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        _error(f"no se pudo crear {out_dir}: {exc}")
+        return EXIT_ERROR
+
+    headers = {"User-Agent": session.user_agent}
+    response = fetch(DUMP_PAGES[args.page], cookies=session.cookies, headers=headers)
+    if response.status != 200:
+        return _http_failure(f"no se pudo descargar {args.page}", response)
+
+    page_path = out_dir / f"{args.page}_page.html"
+    _write_private(page_path, response.body)
+    print(f"guardado {page_path} ({len(response.body)} bytes)")
+
+    if args.page != "consumo":
+        return EXIT_OK
+
+    try:
+        csv_url = portal.find_export_csv_url(response.text)
+    except portal.FormatError as exc:
+        _error(f"{exc}; se ha guardado solo el HTML")
+        return EXIT_FORMAT
+
+    time.sleep(RATE_LIMIT_SECONDS)
+    csv_response = fetch(csv_url, cookies=session.cookies, headers=headers)
+    if csv_response.status != 200:
+        return _http_failure("no se pudo descargar el CSV de consumo", csv_response)
+    if "text/csv" not in csv_response.header("content-type"):
+        _error(
+            "la descarga de consumo no es CSV "
+            f"(Content-Type: {csv_response.header('content-type') or 'ausente'})"
+        )
+        return EXIT_FORMAT
+
+    csv_path = out_dir / "consumo.csv"
+    _write_private(csv_path, csv_response.body)
+    print(f"guardado {csv_path} ({len(csv_response.body)} bytes)")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cyii",
@@ -110,6 +188,16 @@ def build_parser() -> argparse.ArgumentParser:
         "set", help="valida y guarda una cookie capturada (lee de stdin)"
     )
     set_parser.set_defaults(func=cmd_auth_set)
+
+    debug_parser = commands.add_parser("debug", help="herramientas de diagnóstico")
+    debug_commands = debug_parser.add_subparsers(dest="debug_command")
+
+    dump_parser = debug_commands.add_parser(
+        "dump", help="guarda el HTML (y el CSV) de una página del portal para diagnóstico"
+    )
+    dump_parser.add_argument("--page", required=True, choices=sorted(DUMP_PAGES))
+    dump_parser.add_argument("--out", default="fixtures-local")
+    dump_parser.set_defaults(func=cmd_debug_dump)
 
     return parser
 
