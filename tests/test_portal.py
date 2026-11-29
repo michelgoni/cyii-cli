@@ -206,6 +206,18 @@ def test_consumption_search_form_from_synthetic_page():
     assert "buscarForm" in form.action
 
 
+def test_consumption_search_form_carries_every_current_value():
+    form = portal.consumption_search_form(read_fixture("consumo_page.html"))
+
+    prefix = "_ovirtelelecturamodule_INSTANCE_synth00tele"
+    assert form.fields[prefix + "_fechaDesde"] == "2027-01-01"
+    assert form.fields[prefix + "_fechaHasta"] == "2027-01-30"
+    assert form.fields[prefix + "_periodicidad"] == "Diaria"
+    assert form.fields[prefix + "_contratosFiltro"] == "999999999"
+    assert form.fields[prefix + "_back"] == ""
+    assert form.fields[prefix + "_prorrateado"] == ""
+
+
 def test_consumption_search_form_raises_when_missing():
     with pytest.raises(portal.FormatError):
         portal.consumption_search_form("<html><body>sin formulario</body></html>")

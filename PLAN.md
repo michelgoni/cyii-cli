@@ -467,7 +467,7 @@ Notas de ejecución:
 - Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
 - Pendiente de medir: vida real de la sesión inactiva, entre la Tarea 11 y la 12. Decide si el `LaunchAgent` se instala o el `sync` se lanza a mano.
 - Pendiente de instalar: `launchd/` y `.github/workflows/` no existen todavía, son entregables de la 11 y la 12.
-- La Tarea 5 se verificó sin red (transporte falso). El intento en vivo descubrió que el portal responde **200 con la página de login** cuando la sesión caduca: ahora se trata como exit 3, no como fallo de formato. La comprobación en vivo con datos reales queda pendiente de una cookie nueva.
+- La Tarea 5 se verificó sin red (transporte falso) y después en vivo: 165 lecturas horarias en 7 días, timestamps únicos. Dos hallazgos del intento en vivo: el portal responde **200 con la página de login** cuando la sesión caduca (ahora exit 3, no fallo de formato), y el portlet de telelecturas **exige todos los campos del formulario** en el POST — con un subconjunto se rompe su estado de sesión y el portlet desaparece de la página.
 
 ## Validación final
 

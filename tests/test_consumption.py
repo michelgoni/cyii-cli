@@ -293,12 +293,24 @@ def test_fetch_hourly_sends_the_contract_when_asked():
     assert transport.calls[1][2][PORTLET + "_contratosFiltro"] == "999999999"
 
 
-def test_fetch_hourly_omits_the_contract_by_default():
+def test_fetch_hourly_keeps_the_page_contract_by_default():
     transport = make_transport()
 
     fetch_hourly(datetime.date(2027, 1, 5), datetime.date(2027, 1, 6), transport)
 
-    assert PORTLET + "_contratosFiltro" not in transport.calls[1][2]
+    assert transport.calls[1][2][PORTLET + "_contratosFiltro"] == "999999999"
+
+
+def test_fetch_hourly_posts_every_form_field():
+    """The portlet rejects a partial POST and breaks its session state."""
+    transport = make_transport()
+
+    fetch_hourly(datetime.date(2027, 1, 5), datetime.date(2027, 1, 6), transport)
+
+    posted = transport.calls[1][2]
+    for suffix in ("_back", "_prorrateado", "_valor-prorrateado", "_fechaDesde2", "_fechaHasta2"):
+        assert PORTLET + suffix in posted
+    assert posted[PORTLET + "_periodicidad"] == "Horaria"
 
 
 def test_fetch_hourly_rejects_ranges_beyond_the_portal_retention():

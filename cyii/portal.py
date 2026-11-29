@@ -102,6 +102,9 @@ class _FormCollector(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.forms: List[Dict[str, object]] = []
         self._current: Optional[Dict[str, object]] = None
+        self._select_name = ""
+        self._selected: Optional[str] = None
+        self._first_option: Optional[str] = None
 
     def handle_starttag(self, tag, attrs):
         fields = dict(attrs)
@@ -110,6 +113,7 @@ class _FormCollector(HTMLParser):
                 "id": fields.get("id") or "",
                 "action": fields.get("action") or "",
                 "inputs": [],
+                "selects": {},
             }
             self.forms.append(self._current)
             return
@@ -119,8 +123,28 @@ class _FormCollector(HTMLParser):
             inputs = self._current["inputs"]
             assert isinstance(inputs, list)
             inputs.append(fields)
+            return
+        if tag == "select":
+            self._select_name = fields.get("name") or ""
+            self._selected = None
+            self._first_option = None
+            return
+        if tag == "option" and self._select_name:
+            value = fields.get("value") or ""
+            if self._first_option is None:
+                self._first_option = value
+            if "selected" in fields:
+                self._selected = value
 
     def handle_endtag(self, tag):
+        if tag == "option":
+            return
+        if tag == "select" and self._current is not None and self._select_name:
+            selects = self._current["selects"]
+            assert isinstance(selects, dict)
+            value = self._selected if self._selected is not None else self._first_option
+            selects[self._select_name] = value or ""
+            self._select_name = ""
         if tag == "form":
             self._current = None
 
@@ -180,10 +204,15 @@ def csrf_token(source: str) -> str:
 
 @dataclass(frozen=True)
 class SearchForm:
-    """The POST that tells the consumption portlet which window to serve."""
+    """The POST that tells the consumption portlet which window to serve.
+
+    "fields" carries every current form value, hidden ones included: the
+    portlet rejects a partial POST and leaves its session state broken.
+    """
 
     action: str
     portlet_id: str
+    fields: Dict[str, str]
 
 
 def consumption_search_form(page: str) -> SearchForm:
@@ -195,5 +224,20 @@ def consumption_search_form(page: str) -> SearchForm:
         match = re.search(r"[?&]p_p_id=([^&]+)", action)
         if not match:
             raise FormatError("the consumption search form has no portlet id")
-        return SearchForm(action=action, portlet_id=unquote(match.group(1)))
+
+        values: Dict[str, str] = {}
+        inputs = form["inputs"]
+        assert isinstance(inputs, list)
+        for field in inputs:
+            name = str(field.get("name") or "")
+            if name:
+                values[name] = str(field.get("value") or "")
+        selects = form["selects"]
+        assert isinstance(selects, dict)
+        for name, value in selects.items():
+            values[str(name)] = str(value)
+
+        return SearchForm(
+            action=action, portlet_id=unquote(match.group(1)), fields=values
+        )
     raise FormatError("no consumption search form found on the page")

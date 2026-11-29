@@ -240,11 +240,10 @@ def build_hourly_fields(
 ) -> Dict[str, str]:
     """Form fields that make the portal serve the window asked for."""
     prefix = "_" + form.portlet_id
-    fields = {
-        prefix + "_fechaDesde": start.isoformat(),
-        prefix + "_fechaHasta": end.isoformat(),
-        prefix + "_periodicidad": HOURLY_LABEL,
-    }
+    fields = dict(form.fields)
+    fields[prefix + "_fechaDesde"] = start.isoformat()
+    fields[prefix + "_fechaHasta"] = end.isoformat()
+    fields[prefix + "_periodicidad"] = HOURLY_LABEL
     if contract_id:
         fields[prefix + "_contratosFiltro"] = contract_id
     return fields
