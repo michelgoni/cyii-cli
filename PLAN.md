@@ -47,8 +47,8 @@ Datos comprobados a mano antes de escribir este plan. No son suposiciones.
 | Login | POST a `/inicio?p_p_id=com_vass_cyii_ovir_login_module&...&p_auth=<token>`, campo `g-recaptcha-response` |
 | reCAPTCHA | Enterprise invisible, sitekey `6LepBbkpAAAAAO5KsoPikZJ1BQEevMuYz6Z7x8_R` |
 | Consumo | `/group/ovir/consumo` (redirige a login si no hay sesión) |
-| Cambio de contrato | `/listadoContratos/contratoPorDefecto` |
-| Facturas | visor de factura electrónica; PDFs bajo `/documents/d/ovir/...` |
+| Cambio de contrato | POST al portlet de contratos con el radio `_ovirwflistadocontratosmodule_INSTANCE_<id>_contractOption` (verificado en la Tarea 2; `contratoPorDefecto` no existe) |
+| Facturas | `/group/ovir/facturas-y-consumo`: tabla completa en el HTML (sin paginación de servidor). Cada fila trae una URL de recurso Liferay con parámetros cifrados (`_facturaId`, `_formato`, `shuo=1`): hay que extraer el `href`, no se puede construir |
 | Límite de consulta | ventana máxima de 30 días por consulta horaria |
 | Retención | consumo ~183 días; facturas 5 años |
 | **TLS roto** | el servidor **no envía el intermedio**; sin él, curl y Python fallan con `CERTIFICATE_VERIFY_FAILED`. Hay que descargarlo y empaquetarlo (comando en la Tarea 0). Sin ese fichero no hay conexión. |
@@ -56,12 +56,13 @@ Datos comprobados a mano antes de escribir este plan. No son suposiciones.
 
 **Cookies:** la sesión viaja en `JSESSIONID`, y esa cookie es `HttpOnly`, así que `document.cookie` no la ve. Se copia de las DevTools del Chrome, que es donde ya está el usuario logueado. Puede haber cookies adicionales de balanceo: guardar **todas** las del dominio.
 
-**Aún sin verificar (se resuelve en la Tarea 2, con sesión real):**
-- nombre exacto del parámetro de contrato en `contratoPorDefecto`;
-- si el CSV de consumo es descarga directa o respuesta Ajax, y su formato (coma decimal, `dd/mm/yyyy`, cabecera);
-- si el listado de facturas está paginado y por qué años;
-- si marcan las lecturas estimadas (EST) frente a reales;
-- vida real de la sesión inactiva.
+**Verificado el 29-nov-2026 en la Tarea 2** (detalle real en `fixtures-local/CAPTURE.md`; forma pública en `fixtures/CAPTURE.md`):
+- el parámetro de contrato es el campo `_contractOption` del formulario del portlet, más el select `_contratosFiltro`; no existe `contratoPorDefecto`;
+- el CSV de consumo es un recurso de portlet (`p_p_resource_id=%2Ftelelecturas%2Fexport-csv`) que usa el filtro fijado por un POST previo a `buscaForm`; viene en **litros con punto decimal**, `dd/mm/yyyy` y cabecera de 7 columnas;
+- el listado de facturas no tiene paginación de servidor: las 30 facturas (≈5 años) llegan en el HTML y "Ver más" solo desoculta filas ya presentes;
+- las lecturas estimadas se marcan en la columna `CÁLCULO`: `ESTIMACIÓN` frente a `DIFERENCIA DE ÍNDICES`.
+
+**Aún sin verificar:** vida real de la sesión inactiva (se mide entre la Tarea 11 y la 12, con una noche por medio).
 
 ---
 
@@ -333,7 +334,8 @@ Cada tarea termina en **un commit**. Mensajes en Conventional Commits, en inglé
 **Commit:** `feat(consumption): parse daily consumption csv`
 
 - `consumption.py`: `parse_csv(text) -> list[Reading]` con `Reading(date, m3)`.
-- Manejar coma decimal, BOM, líneas de cabecera basura y fechas `dd/mm/yyyy`.
+- El portal entrega **litros con punto decimal** (verificado en la Tarea 2), no m³.
+- Manejar punto y coma decimal (por si el formato cambia), BOM, líneas de cabecera basura y fechas `dd/mm/yyyy`; convertir litros a m³ en esta frontera, que es lo que guarda el esquema.
 - Test con `fixtures/consumo_diario.csv`: número de filas, primer y último día, suma total.
 
 ### Tarea 5 — Consumo horario en ventanas de 30 días
