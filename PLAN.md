@@ -536,7 +536,7 @@ No se empieza sin decisión de Michel. Dos candidatos, en este orden:
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `221 passed, 4 deselected`.
+Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `245 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -554,11 +554,17 @@ No se empieza sin decisión de Michel. Dos candidatos, en este orden:
 | 11 — Programación en macOS y README base | `docs: usage, launchd schedule and cookie refresh procedure` | hecho |
 | 12 — Empaquetado, CI y README público | `chore: packaging, ci and public readme` | hecho |
 | 13 — Documentación en el terminal (fase 2) | `feat(cli): document the CLI from the terminal` | hecho |
-| 14 — Contrato JSON uniforme | — | pendiente |
-| 15 — `cyii instruct --json` | — | pendiente |
-| 16 — `SKILL.md` y descubrimiento | — | pendiente |
+| 14 — Contrato JSON uniforme | `bcefb40` | hecho |
+| 15 — `cyii instruct --json` | `d201e87` | hecho |
+| 16 — `SKILL.md` y descubrimiento | `6b5231c` | hecho · skill visible en OpenCode |
 
 Notas de ejecución:
+
+- Decisiones de la Tarea 16 (`SKILL.md`): el archivo canónico vive en la raíz del repo y `.agents/skills/cyii/SKILL.md` es un **symlink relativo** a él, porque OpenCode descubre proyectos por `.agents/skills/<nombre>/SKILL.md` y un `SKILL.md` suelto en la raíz no se autodescubre. Comprobado en la sesión: el skill `cyii` aparece en la lista de skills disponibles. El test de consistencia recorre `build_parser()` por su cuenta y exige que todo `cyii <comando>` mencionado exista; otro test comprueba que el symlink resuelve al archivo canónico. El frontmatter se parsea a mano (líneas `clave: valor`), sin PyYAML, para no romper la promesa de cero dependencias.
+
+- Decisiones de la Tarea 15 (`instruct`): el mapa se genera walkeando `build_parser()` y detectando hojas por `get_default("func")`, así que un comando nuevo aparece sin tocar el texto. `--json` sobra: `instruct` es JSON por naturaleza y emite la envoltura siempre, igual que `leaks`. Se omiten `--json`, `--help` y `--version` de la lista de opciones para no repetirlos en cada comando. El mapa entero son unos 4 KB. El test de consistencia hace su propio recorrido del parser en vez de reutilizar el de `cli.py`, para no comprobar el generador contra sí mismo.
+
+- Decisiones de la Tarea 14 (contrato JSON): `cyii/contract.py` calcula `retryable` y `human_fix` a partir del tipo de error, y `_finish` garantiza **exactamente un** objeto en stdout con `--json`, también en fallos. El `--json` global usa `default=argparse.SUPPRESS`; sin eso el subparser pisa con `False` el valor que ya capturó el parser principal y `cyii --json audit` lo perdería. El cambio es incompatible a propósito: la carga de `sync`, `audit` y `leaks` pasa dentro de `data` y la versión sube a `0.2.0`. `leaks` emite la envoltura siempre y `--json` es un no-op documentado. Los seis códigos de salida no cambian. `_error` guarda el sobre de fallo en estado de módulo y el mensaje humano sigue en stderr.
 
 - La Fase 3 (Tareas 14–16) se planifica el 2026-11-30 tras revisar el ecosistema: `naturgy_cli` e `ivorpad/mercadona-cli` **no** tienen MCP y el agente los usa por shell leyendo JSON; `berendgort/mercadona-cli` publica MCP como extra y `instruct --json`; `open-supermarkets` ofrece CLI · HTTP · MCP · Skills sobre un núcleo. Decisión: contrato primero, descubrimiento después, MCP al final y opcional. El paso humano de `sync` no se toca en esta fase.
 
