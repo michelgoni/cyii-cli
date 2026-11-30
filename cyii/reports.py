@@ -162,21 +162,34 @@ def audit_invoices(conn, contract_id: Optional[str] = None) -> List[InvoiceAudit
 
 @dataclass(frozen=True)
 class LeakReport:
-    """A run of consecutive nights that look like a leak."""
+    """What the night readings say about one contract.
+
+    insufficient means the archive has no full week of consecutive nights, so
+    the honest answer is "unknown", not "clean".
+    """
 
     contract_id: str
-    days_flagged: int
-    night_avg_m3: float
-    first_day: datetime.date
-    last_day: datetime.date
+    days_flagged: int = 0
+    night_avg_m3: Optional[float] = None
+    first_day: Optional[datetime.date] = None
+    last_day: Optional[datetime.date] = None
+    nights_with_data: int = 0
+    insufficient: bool = False
 
     def as_dict(self) -> dict:
+        if self.insufficient:
+            return {
+                "contract": self.contract_id,
+                "insufficient": True,
+                "nights_with_data": self.nights_with_data,
+            }
         return {
             "contract": self.contract_id,
             "days_flagged": self.days_flagged,
             "night_avg_m3": round(self.night_avg_m3, 3),
             "first_day": self.first_day.isoformat(),
             "last_day": self.last_day.isoformat(),
+            "insufficient": False,
         }
 
 
@@ -219,18 +232,37 @@ def _longest_run(minimums):
     return best
 
 
+def _longest_data_run(minimums) -> int:
+    """Longest streak of consecutive days that have night readings at all."""
+    best = 0
+    current = 0
+    previous = None
+    for day, _ in minimums:
+        if previous is not None and day == previous + datetime.timedelta(days=1):
+            current += 1
+        else:
+            current = 1
+        previous = day
+        best = max(best, current)
+    return best
+
+
 def detect_leaks(
     conn,
     days: int = DEFAULT_LEAK_DAYS,
     today: Optional[datetime.date] = None,
     contract_id: Optional[str] = None,
 ) -> List[LeakReport]:
-    """Contracts whose night consumption never drops for a whole week.
+    """Flag night consumption that never drops, and say when data falls short.
 
     A leak shows up as a floor: even at 03:00 the meter keeps moving. The
     day's value is the lowest of the 02:00-04:00 readings, so one busy night
     hour cannot hide it. A day without night readings is not evidence and
     breaks the streak.
+
+    Only contracts with a full week of consecutive nights are judged; the rest
+    come back as insufficient entries, because an empty list must mean
+    "checked and clean", never "no idea".
     """
     if days < LEAK_CONSECUTIVE_DAYS:
         raise ValueError(
@@ -240,29 +272,40 @@ def detect_leaks(
     end = today or datetime.date.today()
     start = end - datetime.timedelta(days=days - 1)
 
-    query = (
-        "SELECT DISTINCT contract_id FROM readings"
-        " WHERE granularity = 'hour' AND substr(ts, 1, 10) BETWEEN ? AND ?"
-    )
-    params = [start.isoformat(), end.isoformat()]
+    candidates = [
+        row[0]
+        for row in conn.execute(
+            "SELECT id FROM contracts"
+            " UNION SELECT DISTINCT contract_id FROM readings"
+            " ORDER BY 1"
+        )
+    ]
     if contract_id is not None:
-        query += " AND contract_id = ?"
-        params.append(contract_id)
-    query += " ORDER BY contract_id"
+        candidates = [item for item in candidates if str(item) == str(contract_id)]
 
     reports = []
-    for row in conn.execute(query, params):
-        minimums = _night_minimums(conn, row[0], start, end)
+    for candidate in candidates:
+        minimums = _night_minimums(conn, candidate, start, end)
         run = _longest_run(minimums)
-        if len(run) < LEAK_CONSECUTIVE_DAYS:
-            continue
-        reports.append(
-            LeakReport(
-                contract_id=str(row[0]),
-                days_flagged=len(run),
-                night_avg_m3=sum(value for _, value in run) / len(run),
-                first_day=run[0][0],
-                last_day=run[-1][0],
+        if len(run) >= LEAK_CONSECUTIVE_DAYS:
+            reports.append(
+                LeakReport(
+                    contract_id=str(candidate),
+                    days_flagged=len(run),
+                    night_avg_m3=sum(value for _, value in run) / len(run),
+                    first_day=run[0][0],
+                    last_day=run[-1][0],
+                    nights_with_data=len(minimums),
+                )
             )
-        )
+            continue
+        nights = _longest_data_run(minimums)
+        if nights < LEAK_CONSECUTIVE_DAYS:
+            reports.append(
+                LeakReport(
+                    contract_id=str(candidate),
+                    nights_with_data=nights,
+                    insufficient=True,
+                )
+            )
     return reports

@@ -441,10 +441,13 @@ def test_leaks_need_seven_consecutive_nights(tmp_path):
     conn = _open(tmp_path)
     upsert_readings(conn, CONTRACT, _nights(start, 6), "hour")
 
-    assert (
-        reports.detect_leaks(conn, days=14, today=start + datetime.timedelta(days=6))
-        == []
+    leaks = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=6)
     )
+
+    assert len(leaks) == 1
+    assert leaks[0].insufficient is True
+    assert leaks[0].nights_with_data == 6
 
 
 def test_leaks_use_the_lowest_night_hour(tmp_path):
@@ -490,7 +493,12 @@ def test_leaks_break_the_streak_on_a_day_without_night_readings(tmp_path):
     conn = _open(tmp_path)
     upsert_readings(conn, CONTRACT, readings, "hour")
 
-    assert reports.detect_leaks(conn, days=14, today=start) == []
+    leaks = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=8)
+    )
+
+    assert leaks[0].insufficient is True
+    assert leaks[0].nights_with_data == 4
 
 
 def test_leaks_report_the_longest_run(tmp_path):
@@ -513,10 +521,12 @@ def test_leaks_ignore_daily_readings(tmp_path):
     conn = _open(tmp_path)
     upsert_readings(conn, CONTRACT, _days(start, 7, 0.5), "day")
 
-    assert (
-        reports.detect_leaks(conn, days=14, today=start + datetime.timedelta(days=6))
-        == []
+    leaks = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=6)
     )
+
+    assert leaks[0].insufficient is True
+    assert leaks[0].nights_with_data == 0
 
 
 def test_leaks_only_look_inside_the_window(tmp_path):
@@ -524,9 +534,12 @@ def test_leaks_only_look_inside_the_window(tmp_path):
     conn = _open(tmp_path)
     upsert_readings(conn, CONTRACT, _nights(start, 7), "hour")
 
-    assert reports.detect_leaks(
+    leaks = reports.detect_leaks(
         conn, days=14, today=start + datetime.timedelta(days=30)
-    ) == []
+    )
+
+    assert leaks[0].insufficient is True
+    assert leaks[0].nights_with_data == 0
 
 
 def test_leaks_cover_every_contract(tmp_path):
@@ -564,6 +577,23 @@ def test_leak_as_dict_is_machine_readable(tmp_path):
         "night_avg_m3": 0.012,
         "first_day": "2027-01-01",
         "last_day": "2027-01-07",
+        "insufficient": False,
+    }
+
+
+def test_leak_as_dict_for_insufficient_data(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _days(start, 3, 0.1), "day")
+
+    payload = reports.detect_leaks(
+        conn, days=14, today=start + datetime.timedelta(days=2)
+    )[0].as_dict()
+
+    assert payload == {
+        "contract": CONTRACT,
+        "insufficient": True,
+        "nights_with_data": 0,
     }
 
 
@@ -596,6 +626,22 @@ def test_cli_leaks_prints_an_empty_list_when_clean(monkeypatch, tmp_path, capsys
 
     assert code == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+def test_cli_leaks_says_when_there_is_not_enough_data(monkeypatch, tmp_path, capsys):
+    start = datetime.date.today() - datetime.timedelta(days=2)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _days(start, 3, 0.1), "day")
+    conn.close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["leaks"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload == [
+        {"contract": CONTRACT, "insufficient": True, "nights_with_data": 0}
+    ]
 
 
 def test_cli_leaks_rejects_short_windows(monkeypatch, tmp_path, capsys):
