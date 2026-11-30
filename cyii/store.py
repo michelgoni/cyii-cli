@@ -7,7 +7,7 @@ import os
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List
+from typing import Dict, Iterable, List, Optional, Tuple
 
 SCHEMA_VERSION = 1
 
@@ -150,6 +150,46 @@ def upsert_contract(
     """Insert a contract or fill in the fields that are known this time."""
     with conn:
         conn.execute(_UPSERT_CONTRACT, (contract_id, alias, meter_diameter_mm))
+
+
+def list_contracts(conn: sqlite3.Connection) -> List[Tuple[str, Optional[str]]]:
+    """Every archived contract as (id, alias), ordered by id."""
+    return [
+        (row[0], row[1])
+        for row in conn.execute("SELECT id, alias FROM contracts ORDER BY id")
+    ]
+
+
+def alias_map(conn: sqlite3.Connection) -> Dict[str, str]:
+    """Only the contracts that have a name, as id -> alias."""
+    return {
+        row[0]: row[1]
+        for row in conn.execute(
+            "SELECT id, alias FROM contracts WHERE alias IS NOT NULL ORDER BY id"
+        )
+    }
+
+
+def contracts_matching(conn: sqlite3.Connection, value: str) -> List[str]:
+    """Contract ids whose id or alias is exactly the given value."""
+    return [
+        row[0]
+        for row in conn.execute(
+            "SELECT id FROM contracts WHERE id = ? OR alias = ? ORDER BY id",
+            (value, value),
+        )
+    ]
+
+
+def set_alias(
+    conn: sqlite3.Connection, contract_id: str, alias: Optional[str]
+) -> bool:
+    """Name one contract, or clear the name with None; False if unknown."""
+    with conn:
+        cursor = conn.execute(
+            "UPDATE contracts SET alias = ? WHERE id = ?", (alias, contract_id)
+        )
+    return cursor.rowcount > 0
 
 
 def upsert_readings(

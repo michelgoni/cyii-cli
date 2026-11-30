@@ -282,7 +282,10 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return EXIT_ERROR
 
     try:
-        audits = reports.audit_invoices(conn, contract_id=args.contract)
+        contract_id = _resolve_contract(conn, args.contract)
+        if contract_id is _AMBIGUOUS:
+            return EXIT_USAGE
+        audits = reports.audit_invoices(conn, contract_id=contract_id)
     except sqlite3.Error as exc:
         _error("no se pudo leer el archivo: %s" % exc)
         return EXIT_ERROR
@@ -334,6 +337,7 @@ def cmd_leaks(args: argparse.Namespace) -> int:
 
     try:
         leaks = reports.detect_leaks(conn, days=args.days)
+        aliases = store.alias_map(conn)
     except sqlite3.Error as exc:
         _error("no se pudo leer el archivo: %s" % exc)
         return EXIT_ERROR
@@ -342,9 +346,80 @@ def cmd_leaks(args: argparse.Namespace) -> int:
 
     print(
         json.dumps(
-            [leak.as_dict() for leak in leaks], ensure_ascii=False, sort_keys=True
+            [leak.as_dict(aliases.get(leak.contract_id)) for leak in leaks],
+            ensure_ascii=False,
+            sort_keys=True,
         )
     )
+    return EXIT_OK
+
+
+_AMBIGUOUS = object()
+
+
+def _resolve_contract(conn, value):
+    """Turn a contract id or alias into the id it names, if any.
+
+    Returns the value unchanged when nothing matches (an id that predates the
+    contracts table still filters invoices), and a sentinel when one alias
+    names several contracts.
+    """
+    if value is None:
+        return None
+    matches = store.contracts_matching(conn, value)
+    if len(matches) > 1:
+        _error("el alias %r lo usan %d contratos; usa el id" % (value, len(matches)))
+        return _AMBIGUOUS
+    return matches[0] if matches else value
+
+
+def cmd_contract_alias(args: argparse.Namespace) -> int:
+    if args.clear and args.name:
+        _error("usa un nombre o --clear, no los dos")
+        return EXIT_USAGE
+    if not args.clear and not args.name:
+        _error("falta el nombre: cyii contract alias casa")
+        return EXIT_USAGE
+
+    path = config.db_path()
+    if not path.exists():
+        _error("no hay nada archivado en %s; ejecuta cyii sync primero" % path)
+        return EXIT_ERROR
+
+    try:
+        conn = store.connect(path)
+    except (store.SchemaError, sqlite3.Error) as exc:
+        _error("no se pudo abrir %s: %s" % (path, exc))
+        return EXIT_ERROR
+
+    alias = None if args.clear else " ".join(args.name)
+    try:
+        known = store.list_contracts(conn)
+        if not known:
+            _error("no hay contratos archivados; ejecuta cyii sync primero")
+            return EXIT_ERROR
+        if args.contract is not None:
+            contract_id = _resolve_contract(conn, args.contract)
+            if contract_id is _AMBIGUOUS:
+                return EXIT_USAGE
+            if contract_id == args.contract and not store.contracts_matching(
+                conn, args.contract
+            ):
+                _error("no hay ningún contrato con id o alias %r" % args.contract)
+                return EXIT_USAGE
+        elif len(known) == 1:
+            contract_id = known[0][0]
+        else:
+            _error("hay %d contratos; indica cuál con --contract ID" % len(known))
+            return EXIT_USAGE
+        store.set_alias(conn, contract_id, alias)
+    except sqlite3.Error as exc:
+        _error("no se pudo guardar el alias: %s" % exc)
+        return EXIT_ERROR
+    finally:
+        conn.close()
+
+    print("alias borrado" if alias is None else "alias guardado: %s" % alias)
     return EXIT_OK
 
 
@@ -423,6 +498,23 @@ def build_parser() -> argparse.ArgumentParser:
         % reports.DEFAULT_LEAK_DAYS,
     )
     leaks_parser.set_defaults(func=cmd_leaks)
+
+    contract_parser = commands.add_parser(
+        "contract", help="gestiona los contratos archivados"
+    )
+    contract_commands = contract_parser.add_subparsers(dest="contract_command")
+
+    alias_parser = contract_commands.add_parser(
+        "alias", help="pon un nombre corto a un contrato"
+    )
+    alias_parser.add_argument("name", nargs="*", help="nombre a mostrar, p. ej. casa")
+    alias_parser.add_argument(
+        "--contract", metavar="ID|ALIAS", help="a qué contrato (si hay más de uno)"
+    )
+    alias_parser.add_argument(
+        "--clear", action="store_true", help="borra el nombre guardado"
+    )
+    alias_parser.set_defaults(func=cmd_contract_alias)
 
     return parser
 

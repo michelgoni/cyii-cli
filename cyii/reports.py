@@ -176,15 +176,17 @@ class LeakReport:
     nights_with_data: int = 0
     insufficient: bool = False
 
-    def as_dict(self) -> dict:
+    def as_dict(self, alias: Optional[str] = None) -> dict:
         if self.insufficient:
             return {
                 "contract": self.contract_id,
+                "alias": alias,
                 "insufficient": True,
                 "nights_with_data": self.nights_with_data,
             }
         return {
             "contract": self.contract_id,
+            "alias": alias,
             "days_flagged": self.days_flagged,
             "night_avg_m3": round(self.night_avg_m3, 3),
             "first_day": self.first_day.isoformat(),

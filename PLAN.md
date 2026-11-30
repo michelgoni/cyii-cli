@@ -468,6 +468,8 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 Notas de ejecución:
 
+- `cyii contract alias NOMBRE [--contract ID|ALIAS] [--clear]` (2026-11-30): rellena la columna `contracts.alias`, que hasta ahora estaba muerta, y `leaks` la devuelve en el JSON (`"alias": "casa"`); `audit --contract` acepta id o alias. `meter_diameter_mm` sigue sin fuente y sin uso.
+
 - `leaks` ya no confunde "limpio" con "sin datos" (2026-11-30): cada contrato sin una semana completa de noches con lectura devuelve `{"insufficient": true, "nights_with_data": N}`, así que una lista vacía solo puede significar "comprobado y limpio".
 - El CI sube a `actions/checkout@v7` y `actions/setup-python@v7` (se va el aviso de Node 20) y el README lleva badge de tests.
 

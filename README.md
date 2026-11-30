@@ -93,6 +93,7 @@ no abría la zona privada al día siguiente. Captura una nueva antes de cada
 | `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (2 por defecto) y las facturas nuevas. |
 | `cyii audit [--contract ID] [--json]` | Compara cada factura con el consumo medido de su periodo. |
 | `cyii leaks [--days 14]` | Busca consumo nocturno continuo (posible fuga). |
+| `cyii contract alias [NOMBRE] [--contract ID\|ALIAS] [--clear]` | Pone un nombre corto a un contrato (`casa`) para no ver el número; con `--clear` lo borra. |
 | `cyii debug dump --page consumo\|facturas --out DIR` | Guarda el HTML (y el CSV) tal cual llega, para diagnóstico. |
 
 Un `sync` normal:
@@ -128,13 +129,16 @@ Fugas: el mínimo horario entre las 02:00 y las 05:00 de cada día. Si no baja d
 
 ```console
 $ cyii leaks --days 14
-[{"contract": "999999999", "days_flagged": 9, "first_day": "2026-11-21", "last_day": "2026-11-29", "night_avg_m3": 0.012, "insufficient": false}]
+[{"contract": "999999999", "alias": "casa", "days_flagged": 9, "first_day": "2026-11-21", "last_day": "2026-11-29", "night_avg_m3": 0.012, "insufficient": false}]
 ```
 
 Una lista vacía significa **comprobado y limpio**. Si al contrato le falta una
 semana completa de noches con lectura, el CLI no adivina: devuelve un objeto con
 `"insufficient": true` y `nights_with_data`, para que se sepa que ese contrato
 no se pudo juzgar.
+
+Si le pones nombre con `cyii contract alias casa`, tanto `leaks` como
+`audit --contract casa` lo usan en lugar del número.
 
 ## Códigos de salida
 

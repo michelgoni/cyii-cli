@@ -573,6 +573,7 @@ def test_leak_as_dict_is_machine_readable(tmp_path):
 
     assert payload == {
         "contract": CONTRACT,
+        "alias": None,
         "days_flagged": 7,
         "night_avg_m3": 0.012,
         "first_day": "2027-01-01",
@@ -592,6 +593,7 @@ def test_leak_as_dict_for_insufficient_data(tmp_path):
 
     assert payload == {
         "contract": CONTRACT,
+        "alias": None,
         "insufficient": True,
         "nights_with_data": 0,
     }
@@ -640,7 +642,12 @@ def test_cli_leaks_says_when_there_is_not_enough_data(monkeypatch, tmp_path, cap
     payload = json.loads(capsys.readouterr().out)
     assert code == 0
     assert payload == [
-        {"contract": CONTRACT, "insufficient": True, "nights_with_data": 0}
+        {
+            "contract": CONTRACT,
+            "alias": None,
+            "insufficient": True,
+            "nights_with_data": 0,
+        }
     ]
 
 
