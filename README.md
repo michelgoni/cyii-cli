@@ -141,6 +141,18 @@ no se pudo juzgar.
 Si le pones nombre con `cyii contract alias casa`, tanto `leaks` como
 `audit --contract casa` lo usan en lugar del número.
 
+### Las horas del consumo son las del contador, no las del grifo
+
+El portal etiqueta cada lectura horaria con la hora a la que leyó el contador,
+no con la hora a la que corrió el agua: el cubo `22:00` contiene el consumo de
+**21:00 a 22:00**. Comprobado con datos reales: una llegada a casa a las 21:05
+aparece en el cubo `22:00`, no en el `21:00`.
+
+Dos consecuencias, ambas pequeñas: para leer un cubo como hora de reloj hay que
+restarle una hora, y el total diario incluye el agua de 23:00 a 24:00 del día
+anterior. No afecta a la auditoría de facturas, que compara periodos de
+semanas, ni a `cyii leaks`, que mira las 02:00–05:00.
+
 ## Códigos de salida
 
 Pensados para scripts:

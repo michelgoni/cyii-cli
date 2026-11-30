@@ -191,7 +191,14 @@ def parse_csv(text: str) -> List[Reading]:
 
 
 def parse_hourly_csv(text: str) -> List[HourlyReading]:
-    """Parse an hourly consumption CSV export into readings."""
+    """Parse an hourly consumption CSV export into readings.
+
+    The hour is the portal's own label, and it is the hour of the meter
+    reading, not of the tap: bucket ``22`` holds the water used from 21:00 to
+    22:00. Verified against a real arrival at 21:05 that lands in bucket
+    ``22``. The label is stored verbatim, so subtract one hour to read it as
+    wall clock.
+    """
     readings: List[HourlyReading] = []
     for line, cells, index in _records(text):
         frequency = cells[index["Frecuencia"]]

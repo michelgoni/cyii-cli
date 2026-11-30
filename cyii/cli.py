@@ -80,6 +80,11 @@ El flujo normal
   cyii audit     compara cada factura con el consumo medido
   cyii leaks     busca consumo nocturno continuo (posible fuga)
 
+Ojo con las horas
+  El portal etiqueta cada lectura horaria con la hora del contador, no con la
+  del grifo: el cubo 22:00 son las 21:00–22:00. Réstale una hora para leerlo
+  como hora de reloj; el total diario hereda ese corte en la medianoche.
+
 Los comandos
   cyii auth       sesión: status comprueba y set guarda la cookie
   cyii sync       archiva contratos, consumo y facturas nuevas
