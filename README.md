@@ -1,5 +1,7 @@
 # cyii
 
+![tests](https://github.com/michelgoni/cyii-cli/actions/workflows/tests.yml/badge.svg)
+
 Archiva tu consumo de agua, tus lecturas del contador y tus facturas del Canal
 de Isabel II en tu propio disco, y te deja hacer preguntas sobre ese histórico
 desde la terminal.
@@ -128,8 +130,13 @@ Fugas: el mínimo horario entre las 02:00 y las 05:00 de cada día. Si no baja d
 
 ```console
 $ cyii leaks --days 14
-[{"contract": "999999999", "days_flagged": 9, "first_day": "2026-11-21", "last_day": "2026-11-29", "night_avg_m3": 0.012}]
+[{"contract": "999999999", "days_flagged": 9, "first_day": "2026-11-21", "last_day": "2026-11-29", "night_avg_m3": 0.012, "insufficient": false}]
 ```
+
+Una lista vacía significa **comprobado y limpio**. Si al contrato le falta una
+semana completa de noches con lectura, el CLI no adivina: devuelve un objeto con
+`"insufficient": true` y `nights_with_data`, para que se sepa que ese contrato
+no se pudo juzgar.
 
 ## Códigos de salida
 

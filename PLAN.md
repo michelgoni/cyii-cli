@@ -468,6 +468,9 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 Notas de ejecución:
 
+- `leaks` ya no confunde "limpio" con "sin datos" (2026-11-30): cada contrato sin una semana completa de noches con lectura devuelve `{"insufficient": true, "nights_with_data": N}`, así que una lista vacía solo puede significar "comprobado y limpio".
+- El CI sube a `actions/checkout@v7` y `actions/setup-python@v7` (se va el aviso de Node 20) y el README lleva badge de tests.
+
 - Regla de `audit` ampliada el 2026-11-30, tras la validación con datos reales: el portal deja días sin servir (comprobado dos veces: ventanas de 30 días devuelven 28, 25, 16 y 27 filas de 30, y el CSV crudo viene bien formado), así que exigir el periodo completo dejaba la auditoría muda. Ahora, con huecos, se marca solo el **sobreconsumo demostrable** —lo ya medido supera lo facturado y los días que faltan solo pueden subirlo— y la desviación se muestra como `≥`; el defecto de facturación con huecos sigue en `s/d` porque los días perdidos podrían explicarlo. Caso real que lo motivó: factura 06/07–02/09/2026, estimada, 3 m³ facturados frente a ≥4,23 m³ medidos en 41 de 59 días.
 
 - CI estrenado el 2026-11-30 en `github.com/michelgoni/cyii-cli` (repo público, `main`). Primer run: 3 de 4 combinaciones verdes; `ubuntu-latest / 3.9` falló porque `ubuntu-latest` ya es Ubuntu 26.04 y `actions/python-versions` no tiene Python 3.9 x64 para esa imagen. La pata 3.9 de Ubuntu pasa a `ubuntu-22.04`; el resto sigue en `ubuntu-latest` y `macos-latest`. Segundo hallazgo del CI: en Linux el Python del toolcache no trae raíces por defecto y `/etc/ssl/cert.pem` no existe, así que `build_ssl_context` ahora prueba los bundles habituales (`ca-certificates.crt` en Debian/Ubuntu, `ca-bundle.crt` en RHEL, `ca-bundle.pem` en openSUSE) antes de rendirse.
