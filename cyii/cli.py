@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import auth, config, portal, reports, store, sync
+from . import __version__, auth, config, portal, reports, store, sync
 from .consumption import FetchError, RangeError
 from .http import Response, Transport, fetch
 
@@ -349,6 +349,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cyii",
         description="Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II.",
+    )
+    parser.add_argument(
+        "--version", action="version", version="cyii %s" % __version__
     )
     commands = parser.add_subparsers(dest="command")
 

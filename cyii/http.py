@@ -2,7 +2,8 @@
 
 The portal does not send the intermediate certificate of its chain, so every
 TLS client fails with ``CERTIFICATE_VERIFY_FAILED`` unless that certificate is
-trusted explicitly. It is bundled in ``certs/sectigo_ov_r36.pem``.
+trusted explicitly. It ships inside the package, in
+``cyii/certs/sectigo_ov_r36.pem``, so an installed wheel carries it too.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Mapping, Optional, Union
 
-CERT_PATH = Path(__file__).resolve().parent.parent / "certs" / "sectigo_ov_r36.pem"
+CERT_PATH = Path(__file__).resolve().parent / "certs" / "sectigo_ov_r36.pem"
 SYSTEM_CA_FILE = Path("/etc/ssl/cert.pem")
 TIMEOUT_SECONDS = 30
 RETRY_BACKOFF_SECONDS = 2.0

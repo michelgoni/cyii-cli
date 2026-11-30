@@ -179,7 +179,7 @@ CIIICLI/
   pytest.ini
   .gitignore
   .github/workflows/tests.yml # CI: ubuntu + macos, python 3.9 y 3.12
-  certs/sectigo_ov_r36.pem
+  cyii/certs/sectigo_ov_r36.pem
   launchd/local.cyii.sync.plist
   bin/cyii                    # entrypoint: python3 -m cyii "$@"
   cyii/
@@ -448,7 +448,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `186 passed, 4 deselected`.
+Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `190 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -464,9 +464,11 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 9 — Auditoría de factura | `feat(reports): audit invoices against metered consumption` | hecho |
 | 10 — Fugas | `feat(reports): detect continuous night consumption` | hecho |
 | 11 — Programación en macOS y README base | `docs: usage, launchd schedule and cookie refresh procedure` | hecho |
-| 12 | — | pendiente (siguiente: 12) |
+| 12 — Empaquetado, CI y README público | `chore: packaging, ci and public readme` | hecho |
 
 Notas de ejecución:
+
+- Decisiones de la Tarea 12 (empaquetado, CI y README): el PEM se movió de `certs/` a `cyii/certs/` y se declara `packages = ["cyii", "cyii.certs"]` con `package-data`; sin eso setuptools avisaba de que `cyii.certs` se ignoraba y el wheel salía **sin** el intermedio TLS, con lo que `pipx install` habría fallado en la primera conexión. Comprobado: el wheel incluye `cyii/certs/sectigo_ov_r36.pem`, y en un venv limpio solo se instala `cyii-cli`, `cyii --version` responde `cyii 0.1.0` y `build_ssl_context()` carga el intermedio. `--version` sale de `cyii.__version__`. CI: matriz ubuntu/macos × 3.9/3.12, solo `pip install pytest` y `python -m pytest -q`; los `live` quedan fuera por `addopts`. Auditoría de datos personales del plan: limpia; los únicos números de 8+ dígitos son los sintéticos (`999999999`, `888888888`, `2700000000xx`) y `JSESSIONID` solo aparece en prosa y en valores falsos de test. Los ejemplos del README se comprobaron contra la salida real de `audit`, `sync` y `leaks`.
 
 - Decisiones de la Tarea 11 (launchd y README): el plist va como **plantilla** con `__CYII_REPO__` y `__CYII_HOME__` en vez de la ruta absoluta real, porque commitear `/Users/<usuario>` mete un dato personal en un repo que se publica y haría fallar la auditoría de datos personales de la validación final; el README trae el `sed` que sustituye los dos marcadores y deja rutas absolutas, que es lo que launchd exige porque no expande `~`. La sesión no sobrevive la noche, así que el job **no** se ha instalado en `~/Library/LaunchAgents/`; el README lo dice y manda `sync` a mano. Tests nuevos en `tests/test_launchd.py`: el plist se parsea con `plistlib` y se comprueban `Label`, argumentos, horario 9:17, rutas sin `/Users/` ni `~`, y que el README documente instalación, desinstalación, cookie y los seis códigos de salida.
 
@@ -480,7 +482,7 @@ Notas de ejecución:
 - Decisiones de la Tarea 6 (almacén): `ts` se guarda como texto ISO 8601 (`2027-01-01` diario, `2027-01-01T03:00:00` horario); `PRAGMA user_version = 1` y `SchemaError` si el fichero viene de una versión más nueva; el fichero se crea con permisos `0600` y el directorio con `0700`; `upsert_readings` acepta `force` (la bandera `--force` de la CLI llega con `sync`), deduplica por timestamp dentro del lote y no toca valores ya guardados; `gaps` devuelve días sin fila de esa granularidad.
 - Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
 - Medido en la Tarea 11 (2026-11-30): la sesión capturada el 29 a las 18:16 ya no abre la zona privada el 30 (`bin/cyii auth status` → exit 3). Por tanto el `LaunchAgent` **no se instala**: el plist se queda como plantilla en `launchd/` y el README manda lanzar `cyii sync` a mano tras el login.
-- `.github/workflows/` no existe todavía: entregable de la Tarea 12.
+- Publicación pendiente de decisión de Michel (checklist de la Tarea 12): el agente no crea remoto ni hace `git push`. Las validaciones que necesitan sesión real (`sync` deja filas, segunda pasada sin novedades, `audit` y `leaks` sobre datos reales) quedan para cuando haya cookie fresca.
 - La Tarea 5 se verificó sin red (transporte falso) y después en vivo: 165 lecturas en 7 días y 951 en 40 días (dos ventanas), timestamps únicos. Tres hallazgos del intento en vivo:
   - el portal responde **200 con la página de login** cuando la sesión caduca (ahora exit 3, no fallo de formato);
   - el portlet de telelecturas **exige todos los campos del formulario** en el POST: con un subconjunto se rompe su estado de sesión y el portlet desaparece de la página;

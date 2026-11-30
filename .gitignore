@@ -3,6 +3,9 @@
 session.json
 .venv/
 __pycache__/
+*.egg-info/
+build/
+dist/
 .engram/
 *.log
 fixtures-local/

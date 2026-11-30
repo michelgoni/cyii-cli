@@ -2,11 +2,18 @@
 name = "cyii-cli"
 version = "0.1.0"
 description = "Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II"
+readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []
 
 [project.scripts]
 cyii = "cyii.cli:main"
+
+[tool.setuptools]
+packages = ["cyii", "cyii.certs"]
+
+[tool.setuptools.package-data]
+"cyii.certs" = ["*.pem"]
 
 [build-system]
 requires = ["setuptools>=61"]

@@ -46,7 +46,7 @@ def test_readme_documents_installing_and_removing_the_job():
     assert "__CYII_HOME__" in text
     assert "launchctl bootstrap gui/$(id -u)" in text
     assert "launchctl bootout gui/$(id -u)/local.cyii.sync" in text
-    assert "no está instalado" in text.lower()
+    assert "no instala" in text.lower()
 
 
 def test_readme_lists_every_exit_code():

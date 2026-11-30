@@ -32,7 +32,7 @@ Runtime is stdlib-only; `.venv` only needs `pytest`.
 
 ## Portal quirks
 
-- The server omits its TLS intermediate. `cyii/http.py` loads bundled `certs/sectigo_ov_r36.pem`; never disable certificate verification.
+- The server omits its TLS intermediate. `cyii/http.py` loads bundled `cyii/certs/sectigo_ov_r36.pem`; never disable certificate verification.
 - Login is manual: reCAPTCHA Enterprise on a Liferay portlet. The CLI only consumes a cookie captured from Chrome via `pbpaste | bin/cyii auth set`. No automated login, headless browser or captcha service.
 - Rate limit: max 1 request/second and 20/minute. On 403/429/reset, wait 30 s, retry once, then exit 5.
 - Consumption CSV is in **liters with a dot decimal**, dates are `dd/mm/yyyy`, and `Frecuencia` is `DIARIA` or `HORARIA`. Convert to m3 only at the parse boundary; the schema stores m3.

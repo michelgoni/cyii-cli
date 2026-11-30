@@ -1,70 +1,133 @@
 # cyii
 
-CLI de solo lectura para archivar el consumo de agua (diario y horario), la
-lectura del contador y las facturas PDF de la Oficina Virtual del Canal de
-Isabel II, y responder preguntas sobre ese histórico.
+Archiva tu consumo de agua, tus lecturas del contador y tus facturas del Canal
+de Isabel II en tu propio disco, y te deja hacer preguntas sobre ese histórico
+desde la terminal.
 
-## Qué hace y qué no hace
+Un comando baja los datos de la Oficina Virtual; otro compara cada factura con
+el consumo que realmente midió el contador; otro busca fugas por el consumo
+nocturno. Todo queda en un SQLite local que es tuyo.
 
-- Archiva en local el consumo diario y horario, las lecturas y las facturas en
-  PDF, y los deja en SQLite (`~/cyii-data/cyii.db`) y en `~/cyii-data/invoices/`.
-- **Solo lectura**: consulta y descarga. No paga, no tramita, no da de alta ni de
-  baja nada y no comunica lecturas.
-- **No guarda tu contraseña**: no la pide. Consume una cookie de sesión que
-  capturas del navegador donde ya estás logueado.
+## Qué es y qué no es
+
+Sí:
+
+- archiva **consumo diario y horario**, lecturas y **facturas en PDF**;
+- compara facturas con consumo medido y marca desviaciones de más del 5 %;
+- detecta consumo nocturno continuo, que es como se ve una fuga;
+- funciona sin conexión una vez archivado, y exporta en JSON para tus scripts.
+
+No:
+
+- **no es de solo lectura del portal**, y eso es una promesa: consulta y
+  descarga, nada más;
+- no paga facturas, no tramita nada, no comunica lecturas, no da de alta ni de
+  baja contratos;
+- no guarda tu contraseña (no la pide nunca);
+- no es un proyecto oficial del Canal de Isabel II (ver el aviso legal).
 
 ## Requisitos
 
-- Python 3.9 o superior (macOS o Linux; Windows no se prueba).
-- Cero dependencias: solo la biblioteca estándar. No hace falta `pip install`.
+- **Python 3.9 o superior**.
+- macOS o Linux. Windows no se prueba, así que no se promete.
+- **Cero dependencias**: solo la biblioteca estándar. No hay nada que compilar
+  ni que instalar aparte, y el certificado intermedio que el portal no envía ya
+  viaja dentro del paquete.
 
-## Puesta en marcha
+## Instalación
+
+Con [pipx](https://pipx.pypa.io), que lo deja aislado:
 
 ```bash
-git clone <url-del-repo> CIIICLI
-cd CIIICLI
-bin/cyii --help
+pipx install git+https://github.com/<usuario>/cyii-cli
+cyii --version
 ```
 
-No hay que instalar nada para probarlo: `bin/cyii` arranca desde el propio
-checkout.
+O desde el checkout, sin instalar nada:
 
-## La cookie: el único paso manual
+```bash
+git clone https://github.com/<usuario>/cyii-cli
+cd cyii-cli
+bin/cyii --version
+```
 
-La Oficina Virtual es Liferay con un portlet de login protegido por reCAPTCHA,
-así que el CLI no puede (ni debe) loguearse solo. La cookie se copia del Chrome
-donde ya estás dentro:
+Sustituye `<usuario>` por la cuenta que tenga el repo.
 
-1. Abre <https://oficinavirtual.canaldeisabelsegunda.es> en Chrome e inicia sesión.
-2. `⌥⌘I` → pestaña **Network** → recarga → clic en cualquier petición al dominio.
-3. En **Request Headers**, copia el valor entero de la cabecera `Cookie`.
+## Primer uso: la cookie, en cuatro pasos
+
+La Oficina Virtual es Liferay con un portlet de login protegido por reCAPTCHA
+Enterprise invisible. Automatizar ese login es frágil y, además, va contra la
+idea del proyecto: el CLI no te pide la contraseña, solo reutiliza la sesión que
+ya tienes abierta en Chrome.
+
+1. Abre <https://oficinavirtual.canaldeisabelsegunda.es> en Chrome e inicia
+   sesión como siempre.
+2. `⌥⌘I` (DevTools) → pestaña **Network** → recarga la página → haz clic en
+   cualquier petición al dominio.
+3. En **Request Headers**, copia el valor **entero** de la cabecera `Cookie`.
 4. En la terminal:
 
    ```bash
-   pbpaste | bin/cyii auth set
-   bin/cyii auth status
+   pbpaste | cyii auth set        # instalado con pipx
+   pbpaste | bin/cyii auth set    # desde el checkout
+   cyii auth status
    ```
 
-`auth set` valida la cookie contra el portal **antes** de guardarla; si no abre
-la zona privada, no escribe nada y sale con código 3. La sesión se guarda en
-`~/Library/Application Support/cyii/session.json` con permisos `0600`.
+La primera orden valida la cookie contra el portal **antes** de guardarla: si no
+abre la zona privada, no escribe nada y sale con código 3. La segunda responde
+`sesión válida`.
 
-**La sesión caduca.** Medido en este Mac: una cookie capturada por la tarde ya no
-abría la zona privada al día siguiente. Captura una cookie nueva antes de cada
+La sesión se guarda en `~/Library/Application Support/cyii/session.json` con
+permisos `0600` (en Linux, `~/.config/cyii/`).
+
+**La sesión caduca.** Medido en un Mac real: una cookie capturada por la tarde ya
+no abría la zona privada al día siguiente. Captura una nueva antes de cada
 `sync`; `auth status` te dice si la que tienes sigue viva.
 
 ## Comandos
 
 | Comando | Qué hace |
 |---|---|
-| `cyii auth status` | Comprueba si la cookie guardada sigue viva. |
+| `cyii auth status` | Dice si la cookie guardada sigue viva. |
 | `cyii auth set` | Lee una cookie de stdin, la valida y la guarda. |
-| `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (por defecto 2) y las facturas nuevas. |
-| `cyii audit [--contract ID] [--json]` | Compara cada factura con el consumo medido de su periodo y marca desviaciones > 5 %. |
-| `cyii leaks [--days 14]` | Busca consumo nocturno continuo (posible fuga) y lo devuelve en JSON. |
+| `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (2 por defecto) y las facturas nuevas. |
+| `cyii audit [--contract ID] [--json]` | Compara cada factura con el consumo medido de su periodo. |
+| `cyii leaks [--days 14]` | Busca consumo nocturno continuo (posible fuga). |
 | `cyii debug dump --page consumo\|facturas --out DIR` | Guarda el HTML (y el CSV) tal cual llega, para diagnóstico. |
 
+Un `sync` normal:
+
+```console
+$ cyii sync --days 7
+1 contrato, 48 lecturas nuevas, 1 factura nueva, 0 huecos
+```
+
+La auditoría de facturas compara los m³ facturados con la suma del consumo
+archivado de ese periodo:
+
+```console
+$ cyii audit
+periodo                  m³ facturados  m³ medidos  desviación  estimada
+01/01/2027 - 10/01/2027           2,00        2,20     +10,0 %        no
+02/11/2026 - 31/12/2026           5,00           —         s/d        sí
+2 facturas, 1 con desviación > 5,0 %, 1 sin lecturas suficientes
+```
+
+`s/d` significa que no hay lecturas suficientes para ese periodo: sin el
+periodo completo no se inventa una desviación. Las lecturas estimadas se marcan
+siempre.
+
+Fugas: el mínimo horario entre las 02:00 y las 05:00 de cada día. Si no baja de
+0,005 m³ durante 7 días seguidos, hay agua corriendo con nadie usándola:
+
+```console
+$ cyii leaks --days 14
+[{"contract": "999999999", "days_flagged": 9, "first_day": "2026-11-21", "last_day": "2026-11-29", "night_avg_m3": 0.012}]
+```
+
 ## Códigos de salida
+
+Pensados para scripts:
 
 | Código | Significado |
 |---|---|
@@ -75,11 +138,20 @@ abría la zona privada al día siguiente. Captura una cookie nueva antes de cada
 | `4` | El portal devolvió un HTML o un formato que no se entiende. |
 | `5` | Bloqueado o limitado por el portal: espera y reintenta. |
 
-## Programación diaria (macOS, launchd)
+## Privacidad
 
-`launchd/local.cyii.sync.plist` es una **plantilla**: launchd no expande `~`,
-así que las rutas tienen que ser absolutas y llevan dos marcadores que se
-sustituyen al instalarla.
+- El CLI habla **solo** con `oficinavirtual.canaldeisabelsegunda.es`. No hay
+  telemetría, ni analítica, ni servicios de terceros.
+- **No se guarda tu contraseña**: no se pide en ningún momento.
+- La cookie vive en tu disco con permisos `0600`; el histórico y los PDF, en
+  `~/cyii-data/`. Nada sale de tu máquina.
+- El ritmo está limitado a 1 petición por segundo y 20 por minuto, para no
+  molestar al portal.
+
+## Programación diaria (opcional, macOS)
+
+`launchd/local.cyii.sync.plist` es una plantilla: launchd no expande `~`, así
+que las rutas van absolutas y con dos marcadores que se sustituyen al instalar.
 
 ```bash
 REPO="$HOME/Documents/repos/CIIICLI"
@@ -88,29 +160,35 @@ sed -e "s|__CYII_REPO__|$REPO|g" -e "s|__CYII_HOME__|$HOME|g" \
 
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cyii.sync.plist
 launchctl kickstart -k gui/$(id -u)/local.cyii.sync   # prueba inmediata
-launchctl print gui/$(id -u)/local.cyii.sync | head -20
 ```
 
-El trabajo corre a las 9:17 y deja la salida en `~/cyii-data/sync.log` y los
-errores en `~/cyii-data/sync.err`.
+Corre a las 9:17 y deja la salida en `~/cyii-data/sync.log` y los errores en
+`~/cyii-data/sync.err`.
 
-**No está instalado por defecto**, y no deberías instalarlo mientras la sesión
-no aguante la noche: con la cookie caducada el `sync` sale con código 3 y no
-archiva nada. Mientras tanto, lanza `bin/cyii sync` a mano después de iniciar
-sesión en el navegador.
+Solo tiene sentido si tu sesión aguanta la noche. Si caduca, el `sync` sale con
+código 3 sin archivar nada: en ese caso, lanza `cyii sync` a mano después de
+iniciar sesión. El repo **no instala** el LaunchAgent: copiarlo y darlo de alta
+es el paso de arriba.
 
-Para desinstalarlo:
+## Desinstalar y borrar los datos
 
 ```bash
-launchctl bootout gui/$(id -u)/local.cyii.sync
+launchctl bootout gui/$(id -u)/local.cyii.sync   # si instalaste el LaunchAgent
 rm ~/Library/LaunchAgents/local.cyii.sync.plist
+
+pipx uninstall cyii-cli                          # o: rm -rf del checkout
+
+rm -rf ~/cyii-data                               # base de datos y PDFs
+rm ~/Library/Application\ Support/cyii/session.json
 ```
 
-## Datos
+## Aviso legal
 
-- Base de datos: `~/cyii-data/cyii.db` (permisos `0600`).
-- Facturas: `~/cyii-data/invoices/YYYY-MM-DD_<id>.pdf`.
-- Sesión: `~/Library/Application Support/cyii/session.json` (permisos `0600`).
+Proyecto **no oficial**, sin relación con el Canal de Isabel II ni con la
+Comunidad de Madrid. Usa tu propia cuenta y tus propios datos, bajo tu
+responsabilidad, y respeta las condiciones de uso de la Oficina Virtual. El CLI
+solo lee y descarga; si el portal cambia, el proyecto puede dejar de funcionar
+hasta que se adapte.
 
 ## Licencia
 
