@@ -153,6 +153,27 @@ restarle una hora, y el total diario incluye el agua de 23:00 a 24:00 del día
 anterior. No afecta a la auditoría de facturas, que compara periodos de
 semanas, ni a `cyii leaks`, que mira las 02:00–05:00.
 
+## Huecos en el archivo
+
+El portal no siempre tiene los datos, y un hueco no es un cero. El caso
+comprobado: en agosto de 2026 el portal sirve el consumo normal del 15 al 18, se
+corta a media mañana del 18 y **del 19 de agosto al 2 de septiembre no devuelve
+ni una fila**; reanuda el 3. La misma petición sobre un periodo vecino (3–9 de
+septiembre) trae el CSV completo, así que el filtro, el contrato y la sesión son
+correctos: lo que falta es el dato dentro del portal. La retención no lo
+explica, porque el 15–18 de agosto es aún más antiguo y sí se sirve.
+
+El CLI nunca rellena un hueco con estimaciones:
+
+- `cyii sync` archiva lo que llega y no inventa el resto (cuenta los huecos en
+  su resumen);
+- `cyii audit` marca esos periodos como `s/d`, con los días medidos frente a los
+  esperados;
+- `cyii leaks` devuelve `{"insufficient": true, "nights_with_data": N}` cuando no
+  hay una semana completa de noches.
+
+Cero es agua que no corrió; hueco es agua que no se sabe.
+
 ## Códigos de salida
 
 Pensados para scripts:

@@ -103,6 +103,15 @@ def test_guide_explains_the_meter_hour_label(capsys):
     assert "21:00" in out and "22:00" in out
 
 
+def test_guide_explains_portal_gaps(capsys):
+    code = cli.main(["guide"])
+
+    out = capsys.readouterr().out
+    assert code == cli.EXIT_OK
+    assert "Si faltan días" in out
+    assert "insufficient" in out
+
+
 def test_guide_never_prints_the_stored_cookie(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(config, "session_path", lambda: tmp_path / "session.json")
     auth.save_session(auth.Session(cookies={"JSESSIONID": SECRET}))

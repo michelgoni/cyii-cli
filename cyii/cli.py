@@ -85,6 +85,11 @@ Ojo con las horas
   del grifo: el cubo 22:00 son las 21:00–22:00. Réstale una hora para leerlo
   como hora de reloj; el total diario hereda ese corte en la medianoche.
 
+Si faltan días
+  El portal a veces no sirve un periodo entero (agosto de 2026: del 19 al 2 de
+  septiembre no devuelve ni una fila). El CLI no lo rellena: audit lo marca
+  "s/d" y leaks devuelve "insufficient". Un hueco no es un fallo del CLI.
+
 Los comandos
   cyii auth       sesión: status comprueba y set guarda la cookie
   cyii sync       archiva contratos, consumo y facturas nuevas
