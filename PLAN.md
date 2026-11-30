@@ -18,7 +18,7 @@
 
 ## Protocolo de ejecución (leer antes que nada)
 
-Este plan se ejecuta en trece vueltas, una por tarea. El usuario **no** va a escribir instrucciones adicionales: solo la palabra `siguiente`. Todo lo que necesitas saber está aquí. Si algo no está aquí ni en `fixtures/`, se pregunta; no se improvisa.
+Este plan se ejecutó en trece vueltas (Tareas 0 a 12), una por tarea; la Tarea 13 es una fase posterior y sigue el mismo protocolo. El usuario **no** va a escribir instrucciones adicionales: solo la palabra `siguiente`. Todo lo que necesitas saber está aquí. Si algo no está aquí ni en `fixtures/`, se pregunta; no se improvisa.
 
 1. **Una tarea por turno.** El primer mensaje del usuario será `empieza` y significa ejecutar la Tarea 0. Después, ejecuta la tarea, verifica, commitea, informa y **para**. No empieces la siguiente aunque el usuario diga "hazlo todo", "sigue" o "no pares". La única señal válida para continuar es `siguiente`.
 2. **Orden estricto.** De la Tarea 0 a la 12, sin adelantos. Si una tarea depende de otra que no está hecha, no la empieces.
@@ -444,6 +444,19 @@ CREATE TABLE IF NOT EXISTS invoices (
   Cualquier coincidencia se revisa y se elimina. Los certificados `.pem` se excluyen porque contienen números largos legítimos.
 - Checklist de publicación **para Michel, no para el agente**: decidir si el repo es público, descripción y topics (`canal-de-isabel-ii`, `water`, `cli`, `spain`, `home-assistant`), confirmar que `LICENSE` se ve, y decidir si se anuncia. El agente **no** crea el repo remoto ni hace `git push`: termina con `git status` limpio y el `git log --oneline` en el informe.
 
+### Tarea 13 — Documentación en el terminal (fase 2)
+
+**Commit:** `feat(cli): document the CLI from the terminal`
+
+Esta tarea no estaba en las trece vueltas originales: nace de usar el producto. Quien lo instala con `pipx` no tiene el README a mano, y la ayuda actual no explica qué se puede hacer.
+
+- **Ayuda de verdad:** cada subcomando lleva `description=` propia (hoy `cyii sync --help` solo lista opciones y no dice qué hace) y el parser principal un `epilog` con tres ejemplos encadenados (`auth set` → `sync` → `audit`) y la tabla de códigos de salida, usando `RawDescriptionHelpFormatter` para que no se reflowe.
+- **`cyii guide`:** texto corto en español con lo que no cabe en `--help`: qué hace y qué no hace, los cuatro pasos de la cookie, el flujo `sync` → `audit` → `leaks`, y dónde viven los datos y la sesión. Nada que el README no diga, pero disponible sin conexión.
+- **Tests:** `cyii --help` menciona los seis comandos, al menos un ejemplo y los seis códigos de salida; `cyii sync --help` incluye su descripción; `cyii guide` menciona `auth set`, los seis comandos y los seis códigos, y no filtra secretos.
+- **README:** una fila en la tabla de comandos para `cyii guide`.
+
+**Hecho cuando:** `cyii --help`, `cyii <comando> --help` y `cyii guide` explican qué se puede hacer sin abrir GitHub, `.venv/bin/python -m pytest -q` en verde y un solo commit.
+
 ---
 
 ## Estado de ejecución
@@ -465,8 +478,11 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 10 — Fugas | `feat(reports): detect continuous night consumption` | hecho |
 | 11 — Programación en macOS y README base | `docs: usage, launchd schedule and cookie refresh procedure` | hecho |
 | 12 — Empaquetado, CI y README público | `chore: packaging, ci and public readme` | hecho |
+| 13 — Documentación en el terminal (fase 2) | — | pendiente (siguiente: 13) |
 
 Notas de ejecución:
+
+- La Tarea 13 (documentación en el terminal) entra como fase 2, después del plan original. Se ataca en una sesión nueva, siguiendo el mismo protocolo. Pendiente operativo aparte: el experimento de keepalive de la cookie (pings cada 10 min) seguía corriendo con la sesión de las 19:05; el log está en `~/cyii-data/keepalive-test.log` y el `LaunchAgent` sigue sin instalar hasta confirmarlo.
 
 - Cookie: las dos sesiones capturadas el 30-11 murieron tras ~70 min **sin uso**, no por reloj; `auth status --quiet` y `launchd/local.cyii.keepalive.plist` (cada 10 min) están listos para mantenerla viva, con la limitación de que launchd no corre con el Mac dormido. El experimento de keepalive se lanza con la cookie de las 19:05 y queda pendiente de confirmar antes de instalarlo.
 
