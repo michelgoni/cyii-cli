@@ -88,6 +88,7 @@ no abría la zona privada al día siguiente. Captura una nueva antes de cada
 
 | Comando | Qué hace |
 |---|---|
+| `cyii guide` | Explica el CLI entero sin conexión: qué hace, la cookie en cuatro pasos, el flujo y los códigos de salida. |
 | `cyii auth status [--quiet]` | Dice si la cookie guardada sigue viva (`--quiet`: calla si está bien). |
 | `cyii auth set` | Lee una cookie de stdin, la valida y la guarda. |
 | `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (2 por defecto) y las facturas nuevas. |

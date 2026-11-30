@@ -32,6 +32,77 @@ CAPTURE_HINT = (
 
 DUMP_PAGES = {"consumo": portal.CONSUMPTION_URL, "facturas": portal.INVOICES_URL}
 
+EXIT_CODES_HELP = """\
+códigos de salida (para scripts):
+  0  todo bien
+  1  error genérico: disco, base de datos o red inesperada
+  2  uso incorrecto de la CLI
+  3  sesión caducada o cookie inválida: captura una nueva
+  4  el portal devolvió un HTML o un formato que no se entiende
+  5  bloqueado o limitado por el portal: espera y reintenta"""
+
+USAGE_EPILOG = """\
+ejemplos, en el orden en que se usan:
+  pbpaste | cyii auth set      captura la cookie del navegador (lee de stdin)
+  cyii sync --days 7           archiva contratos, consumo y facturas nuevas
+  cyii audit                   compara cada factura con el consumo medido
+
+%s""" % EXIT_CODES_HELP
+
+GUIDE_TEXT = """\
+cyii — archiva tu consumo, tus lecturas y tus facturas del Canal de Isabel II.
+
+Qué hace
+  Baja de la Oficina Virtual lo que ya puedes ver tú (consumo diario y horario,
+  lecturas del contador y facturas en PDF) y lo guarda en un SQLite que es tuyo.
+  Con ese archivo compara cada factura con el agua que midió el contador y busca
+  fugas por el consumo nocturno.
+
+Qué no hace
+  Solo lee y descarga: no paga, no tramita, no comunica lecturas y no guarda tu
+  contraseña, porque no la pide nunca. No es un proyecto oficial del Canal.
+
+La cookie, en cuatro pasos (una vez, en el navegador)
+  1. Abre https://oficinavirtual.canaldeisabelsegunda.es en Chrome e inicia sesión.
+  2. ⌥⌘I (DevTools) → pestaña Network → recarga → clic en una petición al dominio.
+  3. Copia el valor entero de la cabecera Cookie de Request Headers.
+  4. En la terminal:
+
+       pbpaste | cyii auth set
+       cyii auth status
+
+  auth set valida la cookie contra el portal antes de guardarla: si no abre la
+  zona privada, no escribe nada y sale con 3. La sesión caduca por inactividad,
+  así que captura una nueva cuando auth status diga que ya no vale.
+
+El flujo normal
+  cyii sync      archiva lo nuevo: contratos, consumo y facturas
+  cyii audit     compara cada factura con el consumo medido
+  cyii leaks     busca consumo nocturno continuo (posible fuga)
+
+Los comandos
+  cyii auth       sesión: status comprueba y set guarda la cookie
+  cyii sync       archiva contratos, consumo y facturas nuevas
+  cyii audit      factura frente a consumo medido
+  cyii leaks      detección de fugas
+  cyii contract   nombres cortos para los contratos
+  cyii debug      volcados de HTML para diagnóstico
+
+Dónde vive todo
+  datos     ~/cyii-data/  (cyii.db, invoices/)
+  sesión    ~/Library/Application Support/cyii/session.json  (0600)
+            en Linux, ~/.config/cyii/session.json
+  Nada sale de tu máquina salvo las peticiones al propio portal.
+
+Códigos de salida
+  0  todo bien
+  1  error genérico
+  2  uso incorrecto de la CLI
+  3  sesión caducada: captura una cookie nueva
+  4  HTML o formato inesperado del portal
+  5  bloqueado o limitado: espera y reintenta
+"""
+
 AUDIT_COLUMNS = ("periodo", "m³ facturados", "m³ medidos", "desviación", "estimada")
 
 # The portal is hand-built HTML with no API contract: never hammer it.
@@ -425,21 +496,43 @@ def cmd_contract_alias(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_guide(args: argparse.Namespace) -> int:
+    del args
+    print(GUIDE_TEXT, end="")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cyii",
         description="Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II.",
+        epilog=USAGE_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--version", action="version", version="cyii %s" % __version__
     )
     commands = parser.add_subparsers(dest="command")
 
-    auth_parser = commands.add_parser("auth", help="gestiona la sesión del portal")
+    auth_parser = commands.add_parser(
+        "auth",
+        help="gestiona la sesión del portal",
+        description=(
+            "Gestiona la sesión del portal: status dice si la cookie guardada sigue "
+            "viva y set guarda una cookie capturada del navegador. El CLI no pide "
+            "nunca la contraseña."
+        ),
+    )
     auth_commands = auth_parser.add_subparsers(dest="auth_command")
 
     status_parser = auth_commands.add_parser(
-        "status", help="comprueba si la sesión guardada sigue viva"
+        "status",
+        help="comprueba si la sesión guardada sigue viva",
+        description=(
+            "Comprueba contra el portal si la cookie guardada sigue abriendo la zona "
+            "privada. Sale con 0 si la sesión funciona y con 3 si hay que capturar "
+            "otra."
+        ),
     )
     status_parser.add_argument(
         "--quiet", action="store_true", help="no imprime nada si la sesión es válida"
@@ -447,22 +540,43 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser.set_defaults(func=cmd_auth_status)
 
     set_parser = auth_commands.add_parser(
-        "set", help="valida y guarda una cookie capturada (lee de stdin)"
+        "set",
+        help="valida y guarda una cookie capturada (lee de stdin)",
+        description=(
+            "Lee una cookie de stdin (nunca por argumento, para no dejarla en el "
+            "historial del shell), la valida contra el portal y solo la guarda si "
+            "abre la zona privada."
+        ),
     )
     set_parser.set_defaults(func=cmd_auth_set)
 
-    debug_parser = commands.add_parser("debug", help="herramientas de diagnóstico")
+    debug_parser = commands.add_parser(
+        "debug",
+        help="herramientas de diagnóstico",
+        description="Herramientas de diagnóstico para cuando el portal cambia de forma.",
+    )
     debug_commands = debug_parser.add_subparsers(dest="debug_command")
 
     dump_parser = debug_commands.add_parser(
-        "dump", help="guarda el HTML (y el CSV) de una página del portal para diagnóstico"
+        "dump",
+        help="guarda el HTML (y el CSV) de una página del portal para diagnóstico",
+        description=(
+            "Guarda el HTML de una página del portal, y el CSV de consumo si la "
+            "página lo sirve, para compararlo con los fixtures. Nunca imprime la "
+            "cookie."
+        ),
     )
     dump_parser.add_argument("--page", required=True, choices=sorted(DUMP_PAGES))
     dump_parser.add_argument("--out", default="fixtures-local")
     dump_parser.set_defaults(func=cmd_debug_dump)
 
     sync_parser = commands.add_parser(
-        "sync", help="archiva contratos, consumo y facturas nuevas"
+        "sync",
+        help="archiva contratos, consumo y facturas nuevas",
+        description=(
+            "Archiva contratos, los últimos días de consumo (diario y horario) y las "
+            "facturas nuevas. Repetirlo en seguida no duplica nada."
+        ),
     )
     sync_parser.add_argument(
         "--days",
@@ -482,7 +596,12 @@ def build_parser() -> argparse.ArgumentParser:
     sync_parser.set_defaults(func=cmd_sync)
 
     audit_parser = commands.add_parser(
-        "audit", help="compara cada factura con el consumo medido de su periodo"
+        "audit",
+        help="compara cada factura con el consumo medido de su periodo",
+        description=(
+            "Compara cada factura archivada con la suma del consumo medido de su "
+            "periodo y marca las desviaciones de más del 5 %."
+        ),
     )
     audit_parser.add_argument(
         "--contract", metavar="ID", help="audita solo las facturas de un contrato"
@@ -493,7 +612,12 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.set_defaults(func=cmd_audit)
 
     leaks_parser = commands.add_parser(
-        "leaks", help="detecta consumo nocturno continuo (posible fuga)"
+        "leaks",
+        help="detecta consumo nocturno continuo (posible fuga)",
+        description=(
+            "Busca consumo nocturno continuo, que es como se ve una fuga: el mínimo "
+            "horario entre las 02:00 y las 05:00 durante 7 días seguidos."
+        ),
     )
     leaks_parser.add_argument(
         "--days",
@@ -505,12 +629,19 @@ def build_parser() -> argparse.ArgumentParser:
     leaks_parser.set_defaults(func=cmd_leaks)
 
     contract_parser = commands.add_parser(
-        "contract", help="gestiona los contratos archivados"
+        "contract",
+        help="gestiona los contratos archivados",
+        description="Gestiona los contratos archivados, sobre todo sus nombres cortos.",
     )
     contract_commands = contract_parser.add_subparsers(dest="contract_command")
 
     alias_parser = contract_commands.add_parser(
-        "alias", help="pon un nombre corto a un contrato"
+        "alias",
+        help="pon un nombre corto a un contrato",
+        description=(
+            "Pone un nombre corto (casa) a un contrato para no ver su número; con "
+            "--clear lo borra."
+        ),
     )
     alias_parser.add_argument("name", nargs="*", help="nombre a mostrar, p. ej. casa")
     alias_parser.add_argument(
@@ -520,6 +651,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--clear", action="store_true", help="borra el nombre guardado"
     )
     alias_parser.set_defaults(func=cmd_contract_alias)
+
+    guide_parser = commands.add_parser(
+        "guide",
+        help="explica el CLI sin conexión, como un manual corto",
+        description=(
+            "Explica el CLI entero sin conexión y sin abrir el README: qué hace, la "
+            "cookie en cuatro pasos, el flujo sync → audit → leaks y los códigos de "
+            "salida."
+        ),
+    )
+    guide_parser.set_defaults(func=cmd_guide)
 
     return parser
 

@@ -461,7 +461,7 @@ Esta tarea no estaba en las trece vueltas originales: nace de usar el producto. 
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `190 passed, 4 deselected`.
+Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `219 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -478,9 +478,11 @@ Esta tarea no estaba en las trece vueltas originales: nace de usar el producto. 
 | 10 — Fugas | `feat(reports): detect continuous night consumption` | hecho |
 | 11 — Programación en macOS y README base | `docs: usage, launchd schedule and cookie refresh procedure` | hecho |
 | 12 — Empaquetado, CI y README público | `chore: packaging, ci and public readme` | hecho |
-| 13 — Documentación en el terminal (fase 2) | — | pendiente (siguiente: 13) |
+| 13 — Documentación en el terminal (fase 2) | `feat(cli): document the CLI from the terminal` | hecho |
 
 Notas de ejecución:
+
+- Decisiones de la Tarea 13 (documentación en el terminal): el `epilog` del parser principal y el texto de `cyii guide` viven como constantes en `cyii/cli.py` (`USAGE_EPILOG`, `EXIT_CODES_HELP`, `GUIDE_TEXT`) para que `--help` y el manual no puedan divergir del código; el parser principal usa `RawDescriptionHelpFormatter` para que los ejemplos y la tabla de códigos no se reflowen, mientras que los subcomandos conservan el formatter por defecto porque solo llevan un párrafo. Cada subcomando —incluidos `auth status`, `auth set`, `contract alias` y `debug dump`— gana `description=` propia que dice qué hace, no solo qué opciones acepta. `cyii guide` no toca ni la sesión ni la base de datos: es texto estático, y un test guarda una cookie real en un `HOME` falso y comprueba que no aparece en la salida. La tabla de comandos del README gana la fila de `guide`.
 
 - La Tarea 13 (documentación en el terminal) entra como fase 2, después del plan original. Se ataca en una sesión nueva, siguiendo el mismo protocolo. Pendiente operativo aparte: el experimento de keepalive de la cookie (pings cada 10 min) seguía corriendo con la sesión de las 19:05; el log está en `~/cyii-data/keepalive-test.log` y el `LaunchAgent` sigue sin instalar hasta confirmarlo.
 
