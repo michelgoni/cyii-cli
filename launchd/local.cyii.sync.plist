@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.cyii.sync</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__CYII_REPO__/bin/cyii</string>
+		<string>sync</string>
+		<string>--quiet</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>9</integer>
+		<key>Minute</key>
+		<integer>17</integer>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>__CYII_HOME__/cyii-data/sync.log</string>
+	<key>StandardErrorPath</key>
+	<string>__CYII_HOME__/cyii-data/sync.err</string>
+</dict>
+</plist>

@@ -448,7 +448,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 ## Estado de ejecución
 
-Última actualización: 2026-11-29. Verificación: `.venv/bin/python -m pytest -q` → `181 passed, 4 deselected`.
+Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `186 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -463,9 +463,12 @@ CREATE TABLE IF NOT EXISTS invoices (
 | 8 — `cyii sync` | `f767ca9` | hecho |
 | 9 — Auditoría de factura | `feat(reports): audit invoices against metered consumption` | hecho |
 | 10 — Fugas | `feat(reports): detect continuous night consumption` | hecho |
-| 11 a 12 | — | pendientes (siguiente: 11) |
+| 11 — Programación en macOS y README base | `docs: usage, launchd schedule and cookie refresh procedure` | hecho |
+| 12 | — | pendiente (siguiente: 12) |
 
 Notas de ejecución:
+
+- Decisiones de la Tarea 11 (launchd y README): el plist va como **plantilla** con `__CYII_REPO__` y `__CYII_HOME__` en vez de la ruta absoluta real, porque commitear `/Users/<usuario>` mete un dato personal en un repo que se publica y haría fallar la auditoría de datos personales de la validación final; el README trae el `sed` que sustituye los dos marcadores y deja rutas absolutas, que es lo que launchd exige porque no expande `~`. La sesión no sobrevive la noche, así que el job **no** se ha instalado en `~/Library/LaunchAgents/`; el README lo dice y manda `sync` a mano. Tests nuevos en `tests/test_launchd.py`: el plist se parsea con `plistlib` y se comprueban `Label`, argumentos, horario 9:17, rutas sin `/Users/` ni `~`, y que el README documente instalación, desinstalación, cookie y los seis códigos de salida.
 
 - Decisiones de la Tarea 10 (`leaks`): `reports.detect_leaks` solo mira lecturas **horarias** (una lectura diaria no puede demostrar consumo nocturno); el valor del día es el **mínimo** de las 02:00, 03:00 y 04:00, que es donde una fuga aparece como suelo; el umbral es estrictamente `> 0,005 m³`, así que justo el umbral no marca; un día sin lecturas nocturnas **rompe** la racha (no se interpola ni se asume nada); con varias rachas se informa la más larga y, en empate, la más reciente; `--days < 7` es error de uso (exit 2) porque en menos días no caben 7 noches consecutivas; la salida es siempre un array JSON, `[]` si no hay sospecha, y el campo `contract` es el id guardado porque `sync` todavía no rellena `alias`.
 
@@ -476,8 +479,8 @@ Notas de ejecución:
 - Decisiones de la Tarea 7 (facturas): la tabla se parsea por **nombre de columna**, no por posición, para que un reordenado del HTML no rompa; la fila se identifica por las columnas `FACTURA`/`CONTRATO`, nunca por el `id` del `<tr>` (que repite el contrato); el PDF se localiza por el texto del enlace (`Descarga en PDF`), no por `_facturaId`, que llega cifrado y no coincide con el número visible; el PDF se valida antes de sustituir nada (`Content-Type: application/pdf` y cabecera `%PDF`), porque el portal responde 200 con la página de login cuando la sesión caduca; se salta la descarga si el fichero ya existe y no se pasa `force`; `parse_number` y `raise_for_failure` pasan de privadas a públicas en `consumption.py` para no duplicar el parseo decimal ni el mapeo de códigos de salida.
 - Decisiones de la Tarea 6 (almacén): `ts` se guarda como texto ISO 8601 (`2027-01-01` diario, `2027-01-01T03:00:00` horario); `PRAGMA user_version = 1` y `SchemaError` si el fichero viene de una versión más nueva; el fichero se crea con permisos `0600` y el directorio con `0700`; `upsert_readings` acepta `force` (la bandera `--force` de la CLI llega con `sync`), deduplica por timestamp dentro del lote y no toca valores ya guardados; `gaps` devuelve días sin fila de esa granularidad.
 - Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
-- Pendiente de medir: vida real de la sesión inactiva, entre la Tarea 11 y la 12. Decide si el `LaunchAgent` se instala o el `sync` se lanza a mano.
-- Pendiente de instalar: `launchd/` y `.github/workflows/` no existen todavía, son entregables de la 11 y la 12.
+- Medido en la Tarea 11 (2026-11-30): la sesión capturada el 29 a las 18:16 ya no abre la zona privada el 30 (`bin/cyii auth status` → exit 3). Por tanto el `LaunchAgent` **no se instala**: el plist se queda como plantilla en `launchd/` y el README manda lanzar `cyii sync` a mano tras el login.
+- `.github/workflows/` no existe todavía: entregable de la Tarea 12.
 - La Tarea 5 se verificó sin red (transporte falso) y después en vivo: 165 lecturas en 7 días y 951 en 40 días (dos ventanas), timestamps únicos. Tres hallazgos del intento en vivo:
   - el portal responde **200 con la página de login** cuando la sesión caduca (ahora exit 3, no fallo de formato);
   - el portlet de telelecturas **exige todos los campos del formulario** en el POST: con un subconjunto se rompe su estado de sesión y el portlet desaparece de la página;
