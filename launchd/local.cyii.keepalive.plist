@@ -6,7 +6,7 @@
 	<string>local.cyii.keepalive</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>__CYII_REPO__/bin/cyii</string>
+		<string>__CYII_BIN__</string>
 		<string>auth</string>
 		<string>status</string>
 		<string>--quiet</string>

@@ -576,7 +576,7 @@ Notas de ejecución:
 
 - La Tarea 13 (documentación en el terminal) entra como fase 2, después del plan original. Se ataca en una sesión nueva, siguiendo el mismo protocolo. Pendiente operativo aparte: el experimento de keepalive de la cookie (pings cada 10 min) seguía corriendo con la sesión de las 19:05; el log está en `~/cyii-data/keepalive-test.log` y el `LaunchAgent` sigue sin instalar hasta confirmarlo.
 
-- Cookie: las dos sesiones capturadas el 30-11 murieron tras ~70 min **sin uso**, no por reloj; `auth status --quiet` y `launchd/local.cyii.keepalive.plist` (cada 10 min) están listos para mantenerla viva, con la limitación de que launchd no corre con el Mac dormido. El experimento de keepalive se lanza con la cookie de las 19:05 y queda pendiente de confirmar antes de instalarlo.
+- Cookie: confirmado el 2026-12-01 con 30 pings cada 10 minutos — la sesión de las 19:05 aguantó más de 5 horas, cuando sin usarla moría en ~70 min. Es un timeout por inactividad, no un límite absoluto. `launchd/local.cyii.keepalive.plist` está **instalado** (`last exit code = 0`). Dos lecciones: macOS no deja que launchd lea `~/Documents` (TCC, "Operation not permitted"), así que los dos plists apuntan a `__CYII_BIN__`, el binario instalado con `pipx`, no al checkout; y launchd no corre con el Mac dormido, así que una siesta de más de una hora sigue caducando la sesión.
 
 - `cyii contract alias NOMBRE [--contract ID|ALIAS] [--clear]` (2026-11-30): rellena la columna `contracts.alias`, que hasta ahora estaba muerta, y `leaks` la devuelve en el JSON (`"alias": "casa"`); `audit --contract` acepta id o alias. `meter_diameter_mm` sigue sin fuente y sin uso.
 
@@ -592,44 +592,3 @@ Notas de ejecución:
 - Decisiones de la Tarea 11 (launchd y README): el plist va como **plantilla** con `__CYII_REPO__` y `__CYII_HOME__` en vez de la ruta absoluta real, porque commitear `/Users/<usuario>` mete un dato personal en un repo que se publica y haría fallar la auditoría de datos personales de la validación final; el README trae el `sed` que sustituye los dos marcadores y deja rutas absolutas, que es lo que launchd exige porque no expande `~`. La sesión no sobrevive la noche, así que el job **no** se ha instalado en `~/Library/LaunchAgents/`; el README lo dice y manda `sync` a mano. Tests nuevos en `tests/test_launchd.py`: el plist se parsea con `plistlib` y se comprueban `Label`, argumentos, horario 9:17, rutas sin `/Users/` ni `~`, y que el README documente instalación, desinstalación, cookie y los seis códigos de salida.
 
 - Decisiones de la Tarea 10 (`leaks`): `reports.detect_leaks` solo mira lecturas **horarias** (una lectura diaria no puede demostrar consumo nocturno); el valor del día es el **mínimo** de las 02:00, 03:00 y 04:00, que es donde una fuga aparece como suelo; el umbral es estrictamente `> 0,005 m³`, así que justo el umbral no marca; un día sin lecturas nocturnas **rompe** la racha (no se interpola ni se asume nada); con varias rachas se informa la más larga y, en empate, la más reciente; `--days < 7` es error de uso (exit 2) porque en menos días no caben 7 noches consecutivas; la salida es siempre un array JSON, `[]` si no hay sospecha, y el campo `contract` es el id guardado porque `sync` todavía no rellena `alias`.
-
-- Decisiones de la Tarea 9 (`audit`): `reports.audit_invoices` compara cada factura guardada con la suma de lecturas archivadas de su periodo; la desviación **solo** se emite si el archivo cubre todos los días del periodo (media cobertura parecería un error de facturación); prefiere lecturas diarias y solo cae a las horarias cuando no hay diarias, para no sumar dos veces el mismo agua; se marca `|desviación| > 5 %` comparando el valor **redondeado a un decimal**, así una desviación que se muestra como `5,0 %` no dispara la alarma; el coste queda fuera por decisión del plan: el documento oficial de tarifas 2026 (Orden 2107/2025, BOCM 31-05-2025) es un PDF de 5 MB, el proyecto es solo stdlib y no tiene parser de PDF, y el cálculo real exigiría el diámetro del contador y el reparto estacional que el archivo no guarda. `cyii audit [--contract ID] [--json]`; sin archivo sale 1 y pide `cyii sync`; las facturas sin lecturas suficientes se muestran como `s/d` y se cuentan aparte.
-
-- La 3 y la 4 se hicieron en paralelo por decisión de Michel; los commits conservan el orden del plan.
-- Decisiones de la Tarea 8 (`sync`): la orquestación vive en un módulo nuevo, `cyii/sync.py`, para que `cli.py` siga siendo argparse y el flujo sea testeable sin red; `fetch_daily` reutiliza el mismo protocolo que `fetch_hourly` (POST del `buscaForm` + GET del CSV) partiendo rangos >30 días y compartiendo `_csv_for_range`; las facturas se registran con `store.upsert_invoices`, que recibe mapeos de columnas y conserva el `pdf_path` ya guardado si la fila nueva no trae uno; «factura nueva» = id que no existía en la tabla, «descargada» = PDF que no estaba en disco; `huecos` cuenta días sin lectura **diaria** en la ventana pedida; `--quiet` calla solo si no hay lecturas ni facturas nuevas ni descargas; con más de un contrato se selecciona cada uno y se vuelve a pedir la página de facturas, con uno solo se usa la primera.
-- Decisiones de la Tarea 7 (facturas): la tabla se parsea por **nombre de columna**, no por posición, para que un reordenado del HTML no rompa; la fila se identifica por las columnas `FACTURA`/`CONTRATO`, nunca por el `id` del `<tr>` (que repite el contrato); el PDF se localiza por el texto del enlace (`Descarga en PDF`), no por `_facturaId`, que llega cifrado y no coincide con el número visible; el PDF se valida antes de sustituir nada (`Content-Type: application/pdf` y cabecera `%PDF`), porque el portal responde 200 con la página de login cuando la sesión caduca; se salta la descarga si el fichero ya existe y no se pasa `force`; `parse_number` y `raise_for_failure` pasan de privadas a públicas en `consumption.py` para no duplicar el parseo decimal ni el mapeo de códigos de salida.
-- Decisiones de la Tarea 6 (almacén): `ts` se guarda como texto ISO 8601 (`2027-01-01` diario, `2027-01-01T03:00:00` horario); `PRAGMA user_version = 1` y `SchemaError` si el fichero viene de una versión más nueva; el fichero se crea con permisos `0600` y el directorio con `0700`; `upsert_readings` acepta `force` (la bandera `--force` de la CLI llega con `sync`), deduplica por timestamp dentro del lote y no toca valores ya guardados; `gaps` devuelve días sin fila de esa granularidad.
-- Corrección de datos del plan en `b0c2e16` (contrato, CSV en litros con punto decimal, facturas sin paginación de servidor, EST en la columna `CÁLCULO`).
-- Medido en la Tarea 11 (2026-11-30): la sesión capturada el 29 a las 18:16 ya no abre la zona privada el 30 (`bin/cyii auth status` → exit 3). Por tanto el `LaunchAgent` **no se instala**: el plist se queda como plantilla en `launchd/` y el README manda lanzar `cyii sync` a mano tras el login.
-- Publicación pendiente de decisión de Michel (checklist de la Tarea 12): el agente no crea remoto ni hace `git push`. Las validaciones que necesitan sesión real (`sync` deja filas, segunda pasada sin novedades, `audit` y `leaks` sobre datos reales) quedan para cuando haya cookie fresca.
-- La Tarea 5 se verificó sin red (transporte falso) y después en vivo: 165 lecturas en 7 días y 951 en 40 días (dos ventanas), timestamps únicos. Tres hallazgos del intento en vivo:
-  - el portal responde **200 con la página de login** cuando la sesión caduca (ahora exit 3, no fallo de formato);
-  - el portlet de telelecturas **exige todos los campos del formulario** en el POST: con un subconjunto se rompe su estado de sesión y el portlet desaparece de la página;
-  - cuando recibe demasiadas peticiones seguidas **no devuelve 429**: devuelve su página de login o un 401, indistinguible de una cookie caducada. De ahí que `Transport` respete 20 peticiones/minuto y que `auth status` reintente una vez antes de declarar la sesión muerta.
-
-## Validación final
-
-- `.venv/bin/python -m pytest -q` en verde, sin red.
-- Un `cyii sync` real deja filas en `~/cyii-data/cyii.db` y al menos un PDF.
-- Repetir `cyii sync` inmediatamente: **cero** filas nuevas.
-- `cyii audit` y `cyii leaks` sobre datos reales sin excepciones.
-- `pip install -e .` en un venv limpio instala y `cyii --version` responde, sin bajar ni una dependencia.
-- `git check-ignore -v fixtures-local/` confirma que las capturas reales no se publican, y la auditoría de datos personales sale limpia.
-- Ningún log, fixture ni commit contiene cookies, contraseñas ni datos personales.
-
-## Riesgos
-
-| Riesgo | Mitigación |
-|---|---|
-| La sesión caduca y el `sync` falla a diario | Medir vida real en la Tarea 2; si es corta, `sync` manual tras login, no programación ciega |
-| El Mac está dormido a las 9:17 | `launchd` lo lanza al despertar; si eso no basta, se cambia la hora o se lanza a mano |
-| El portal cambia el HTML | Código 4 explícito + fixtures que fallan en local |
-| Cortes de conexión intermitentes | Reintento único con backoff, ya previsto en `http.py` |
-| Liferay rota el `p_auth` entre páginas | Extraerlo de la página que se va a usar, nunca cachearlo |
-| El repo vive en `~/Documents`, protegido por TCC | `launchd` puede no poder leer ni ejecutar nada de ahí. Si pasa, dos salidas: conceder Acceso total al disco a Python, o dejar el `sync` manual y no programar |
-| Cambio de tarifa en 2027 | Tabla en JSON con año en el nombre; no incrustar números en el código |
-| Si el portal cambia, rompe a usuarios ajenos | Código 4 con mensaje claro y README con instrucciones de re-captura; asumir que habrá issues |
-
-## Fuera de alcance
-
-Pagos, altas y bajas, comunicación de lectura, cambio de titulares, notificaciones push, integración con Home Assistant (ya existe y no la tocamos).

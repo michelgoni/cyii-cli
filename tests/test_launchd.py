@@ -20,7 +20,7 @@ def test_launchd_job_has_the_expected_shape():
     job = _job()
 
     assert job["Label"] == "local.cyii.sync"
-    assert job["ProgramArguments"] == ["__CYII_REPO__/bin/cyii", "sync", "--quiet"]
+    assert job["ProgramArguments"] == ["__CYII_BIN__", "sync", "--quiet"]
     assert job["StartCalendarInterval"] == {"Hour": 9, "Minute": 17}
     assert job["StandardOutPath"] == "__CYII_HOME__/cyii-data/sync.log"
     assert job["StandardErrorPath"] == "__CYII_HOME__/cyii-data/sync.err"
@@ -46,7 +46,7 @@ def test_keepalive_job_pings_the_session_every_ten_minutes():
 
     assert job["Label"] == "local.cyii.keepalive"
     assert job["ProgramArguments"] == [
-        "__CYII_REPO__/bin/cyii",
+        "__CYII_BIN__",
         "auth",
         "status",
         "--quiet",
@@ -66,7 +66,7 @@ def test_keepalive_paths_are_placeholders_not_personal_paths():
 def test_readme_documents_installing_and_removing_the_job():
     text = README.read_text(encoding="utf-8")
 
-    assert "__CYII_REPO__" in text
+    assert "__CYII_BIN__" in text
     assert "__CYII_HOME__" in text
     assert "launchctl bootstrap gui/$(id -u)" in text
     assert "launchctl bootout gui/$(id -u)/local.cyii.sync" in text

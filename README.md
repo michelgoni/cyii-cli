@@ -254,8 +254,8 @@ Pensados para scripts:
 que las rutas van absolutas y con dos marcadores que se sustituyen al instalar.
 
 ```bash
-REPO="$HOME/Documents/repos/CIIICLI"
-sed -e "s|__CYII_REPO__|$REPO|g" -e "s|__CYII_HOME__|$HOME|g" \
+BIN="$(command -v cyii)"
+sed -e "s|__CYII_BIN__|$BIN|g" -e "s|__CYII_HOME__|$HOME|g" \
   launchd/local.cyii.sync.plist > ~/Library/LaunchAgents/local.cyii.sync.plist
 
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cyii.sync.plist
@@ -263,7 +263,9 @@ launchctl kickstart -k gui/$(id -u)/local.cyii.sync   # prueba inmediata
 ```
 
 Corre a las 9:17 y deja la salida en `~/cyii-data/sync.log` y los errores en
-`~/cyii-data/sync.err`.
+`~/cyii-data/sync.err`. El job apunta al binario instalado (`command -v cyii`)
+porque macOS no deja que launchd lea dentro de `~/Documents`, `~/Desktop` ni
+`~/Downloads`: si lo apuntas al checkout, falla con "Operation not permitted".
 
 Solo tiene sentido si tu sesión aguanta la noche. Si caduca, el `sync` sale con
 código 3 sin archivar nada: en ese caso, lanza `cyii sync` a mano después de
@@ -279,8 +281,8 @@ minutos para que ese contador no llegue a cero: capturas la cookie una vez y la
 sesión se mantiene mientras el Mac esté despierto.
 
 ```bash
-REPO="$HOME/Documents/repos/CIIICLI"
-sed -e "s|__CYII_REPO__|$REPO|g" -e "s|__CYII_HOME__|$HOME|g" \
+BIN="$(command -v cyii)"
+sed -e "s|__CYII_BIN__|$BIN|g" -e "s|__CYII_HOME__|$HOME|g" \
   launchd/local.cyii.keepalive.plist > ~/Library/LaunchAgents/local.cyii.keepalive.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cyii.keepalive.plist
 ```
