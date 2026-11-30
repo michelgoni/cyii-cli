@@ -41,19 +41,17 @@ No:
 Con [pipx](https://pipx.pypa.io), que lo deja aislado:
 
 ```bash
-pipx install git+https://github.com/<usuario>/cyii-cli
+pipx install git+https://github.com/michelgoni/cyii-cli
 cyii --version
 ```
 
 O desde el checkout, sin instalar nada:
 
 ```bash
-git clone https://github.com/<usuario>/cyii-cli
+git clone https://github.com/michelgoni/cyii-cli
 cd cyii-cli
 bin/cyii --version
 ```
-
-Sustituye `<usuario>` por la cuenta que tenga el repo.
 
 ## Primer uso: la cookie, en cuatro pasos
 
