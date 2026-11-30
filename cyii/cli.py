@@ -7,7 +7,6 @@ Exit codes: 0 ok, 1 generic error, 2 bad usage, 3 expired session,
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sqlite3
 import sys
@@ -15,7 +14,7 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import __version__, auth, config, portal, reports, store, sync
+from . import __version__, auth, config, contract, portal, reports, store, sync
 from .consumption import FetchError, RangeError
 from .http import Response, Transport, fetch
 
@@ -26,9 +25,7 @@ EXIT_SESSION = 3
 EXIT_FORMAT = 4
 EXIT_BLOCKED = 5
 
-CAPTURE_HINT = (
-    "captura una cookie nueva del navegador y ejecuta: pbpaste | cyii auth set"
-)
+CAPTURE_HINT = contract.CAPTURE_HINT
 
 DUMP_PAGES = {"consumo": portal.CONSUMPTION_URL, "facturas": portal.INVOICES_URL}
 
@@ -123,18 +120,64 @@ RATE_LIMIT_SECONDS = 1.0
 RETRY_PAUSE_SECONDS = 3.0
 
 
-def _error(message: str) -> None:
+_STATE = {"json": False, "printed": False, "failure": None}
+
+
+def _begin(as_json: bool) -> None:
+    """Reset the per-run output state before dispatch."""
+    _STATE["json"] = bool(as_json)
+    _STATE["printed"] = False
+    _STATE["failure"] = None
+
+
+def _write(payload) -> None:
+    """Write one JSON object to stdout; no human text may share that stream."""
+    contract.write(payload)
+    _STATE["printed"] = True
+
+
+def _error(
+    message: str,
+    error_type: str = contract.INTERNAL,
+    human_fix=contract.UNSET,
+    **extra,
+) -> None:
+    """Report a human message on stderr and remember the machine-readable error."""
     print(f"cyii: {message}", file=sys.stderr)
+    _STATE["failure"] = contract.failure(
+        error_type, message, human_fix=human_fix, **extra
+    )
+
+
+def _emit_success(data, always: bool = False) -> None:
+    """Emit the success envelope when JSON was asked for (or always, for JSON-only commands)."""
+    if _STATE["json"] or always:
+        _write(contract.success(data))
+
+
+def _finish(code: int) -> None:
+    """Leave exactly one JSON object on stdout when --json was asked for."""
+    if not _STATE["json"] or _STATE["printed"]:
+        return
+    if code == EXIT_OK:
+        _write(contract.success(None))
+        return
+    payload = _STATE["failure"]
+    if payload is None:
+        payload = contract.failure(
+            contract.type_for_exit(code), "la operación no terminó como se esperaba"
+        )
+    _write(payload)
 
 
 def _session_or_exit() -> Tuple[Optional[auth.Session], int]:
     try:
         return auth.load_session(), EXIT_OK
     except auth.SessionMissing as exc:
-        _error(f"{exc}; {CAPTURE_HINT}")
+        _error(f"{exc}; {CAPTURE_HINT}", contract.SESSION_EXPIRED)
         return None, EXIT_SESSION
     except auth.SessionMalformed as exc:
-        _error(f"sesión ilegible ({exc}); {CAPTURE_HINT}")
+        _error(f"sesión ilegible ({exc}); {CAPTURE_HINT}", contract.SESSION_EXPIRED)
         return None, EXIT_SESSION
     except config.ConfigError as exc:
         _error(str(exc))
@@ -143,12 +186,23 @@ def _session_or_exit() -> Tuple[Optional[auth.Session], int]:
 
 def _http_failure(action: str, response: Response) -> int:
     if response.status in (403, 429):
-        _error(f"el portal ha bloqueado o limitado la petición (HTTP {response.status}); espera 30 s")
+        _error(
+            f"el portal ha bloqueado o limitado la petición (HTTP {response.status}); espera 30 s",
+            contract.RATE_LIMITED,
+            status=response.status,
+        )
         return EXIT_BLOCKED
     if 300 <= response.status < 400:
-        _error("la sesión ha caducado a mitad de la operación; captura una cookie nueva")
+        _error(
+            "la sesión ha caducado a mitad de la operación; captura una cookie nueva",
+            contract.SESSION_EXPIRED,
+            status=response.status,
+        )
         return EXIT_SESSION
-    _error(f"{action}: el portal respondió HTTP {response.status}")
+    _error(
+        f"{action}: el portal respondió HTTP {response.status}",
+        status=response.status,
+    )
     return EXIT_ERROR
 
 
@@ -164,17 +218,22 @@ def cmd_auth_status(args: argparse.Namespace) -> int:
 
     result = auth.validate_session(session, retry_delay=RETRY_PAUSE_SECONDS)
     if result.status == auth.STATUS_VALID:
-        if not args.quiet:
+        if args.as_json:
+            _emit_success({"valid": True, "captured_at": session.captured_at or None})
+        elif not args.quiet:
             captured = (
                 f", capturada el {session.captured_at}" if session.captured_at else ""
             )
             print(f"sesión válida{captured}")
         return EXIT_OK
     if result.status == auth.STATUS_EXPIRED:
-        _error("sesión caducada, captura una cookie nueva")
+        _error("sesión caducada, captura una cookie nueva", contract.SESSION_EXPIRED)
         return EXIT_SESSION
     if result.status == auth.STATUS_BLOCKED:
-        _error(f"el portal ha bloqueado o limitado la petición ({result.detail}); espera 30 s")
+        _error(
+            f"el portal ha bloqueado o limitado la petición ({result.detail}); espera 30 s",
+            contract.RATE_LIMITED,
+        )
         return EXIT_BLOCKED
 
     _error(f"no se pudo validar la sesión: {result.detail}")
@@ -182,23 +241,31 @@ def cmd_auth_status(args: argparse.Namespace) -> int:
 
 
 def cmd_auth_set(args: argparse.Namespace) -> int:
-    del args
     if sys.stdin.isatty():
-        _error("auth set lee la cookie de stdin (nunca por argumento); usa: pbpaste | cyii auth set")
+        _error(
+            "auth set lee la cookie de stdin (nunca por argumento); usa: pbpaste | cyii auth set",
+            contract.USAGE,
+        )
         return EXIT_USAGE
 
     try:
         session = auth.parse_session_payload(sys.stdin.read())
     except auth.SessionMalformed as exc:
-        _error(f"entrada no reconocida: {exc}")
+        _error(f"entrada no reconocida: {exc}", contract.USAGE)
         return EXIT_USAGE
 
     result = auth.validate_session(session, retry_delay=RETRY_PAUSE_SECONDS)
     if result.status == auth.STATUS_EXPIRED:
-        _error("la cookie no abre la zona privada (sesión caducada); no se ha guardado nada")
+        _error(
+            "la cookie no abre la zona privada (sesión caducada); no se ha guardado nada",
+            contract.SESSION_EXPIRED,
+        )
         return EXIT_SESSION
     if result.status == auth.STATUS_BLOCKED:
-        _error(f"el portal ha bloqueado o limitado la petición ({result.detail}); espera 30 s")
+        _error(
+            f"el portal ha bloqueado o limitado la petición ({result.detail}); espera 30 s",
+            contract.RATE_LIMITED,
+        )
         return EXIT_BLOCKED
     if result.status != auth.STATUS_VALID:
         _error(f"no se pudo validar la cookie: {result.detail}; no se ha guardado nada")
@@ -210,7 +277,10 @@ def cmd_auth_set(args: argparse.Namespace) -> int:
         _error(f"no se pudo guardar la sesión: {exc}")
         return EXIT_ERROR
 
-    print(f"sesión guardada en {path}")
+    if args.as_json:
+        _emit_success({"saved": True, "path": str(path)})
+    else:
+        print(f"sesión guardada en {path}")
     return EXIT_OK
 
 
@@ -231,17 +301,25 @@ def cmd_debug_dump(args: argparse.Namespace) -> int:
     if response.status != 200:
         return _http_failure(f"no se pudo descargar {args.page}", response)
 
+    files = []
     page_path = out_dir / f"{args.page}_page.html"
     _write_private(page_path, response.body)
-    print(f"guardado {page_path} ({len(response.body)} bytes)")
+    files.append({"path": str(page_path), "bytes": len(response.body)})
+    if not args.as_json:
+        print(f"guardado {page_path} ({len(response.body)} bytes)")
 
     if args.page != "consumo":
+        _emit_success({"page": args.page, "files": files})
         return EXIT_OK
 
     try:
         csv_url = portal.find_export_csv_url(response.text)
     except portal.FormatError as exc:
-        _error(f"{exc}; se ha guardado solo el HTML")
+        _error(
+            f"{exc}; se ha guardado solo el HTML",
+            contract.UNEXPECTED_FORMAT,
+            files=files,
+        )
         return EXIT_FORMAT
 
     time.sleep(RATE_LIMIT_SECONDS)
@@ -251,19 +329,24 @@ def cmd_debug_dump(args: argparse.Namespace) -> int:
     if "text/csv" not in csv_response.header("content-type"):
         _error(
             "la descarga de consumo no es CSV "
-            f"(Content-Type: {csv_response.header('content-type') or 'ausente'})"
+            f"(Content-Type: {csv_response.header('content-type') or 'ausente'})",
+            contract.UNEXPECTED_FORMAT,
+            files=files,
         )
         return EXIT_FORMAT
 
     csv_path = out_dir / "consumo.csv"
     _write_private(csv_path, csv_response.body)
-    print(f"guardado {csv_path} ({len(csv_response.body)} bytes)")
+    files.append({"path": str(csv_path), "bytes": len(csv_response.body)})
+    if not args.as_json:
+        print(f"guardado {csv_path} ({len(csv_response.body)} bytes)")
+    _emit_success({"page": args.page, "files": files})
     return EXIT_OK
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
     if args.days < 1:
-        _error("el número de días debe ser al menos 1")
+        _error("el número de días debe ser al menos 1", contract.USAGE)
         return EXIT_USAGE
 
     session, code = _session_or_exit()
@@ -282,13 +365,13 @@ def cmd_sync(args: argparse.Namespace) -> int:
             transport, conn, days=args.days, force=args.force
         )
     except FetchError as exc:
-        _error(str(exc))
+        _error(str(exc), contract.type_for_exit(exc.exit_code))
         return exc.exit_code
     except portal.FormatError as exc:
-        _error(str(exc))
+        _error(str(exc), contract.UNEXPECTED_FORMAT)
         return EXIT_FORMAT
     except RangeError as exc:
-        _error(str(exc))
+        _error(str(exc), contract.USAGE)
         return EXIT_USAGE
     except (sqlite3.Error, OSError) as exc:
         _error(f"no se pudieron guardar los datos: {exc}")
@@ -297,7 +380,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         conn.close()
 
     if args.as_json:
-        print(json.dumps(summary.as_dict(), ensure_ascii=False, sort_keys=True))
+        _emit_success(summary.as_dict())
     elif not (args.quiet and not summary.has_news()):
         print(summary.summary_line())
     return EXIT_OK
@@ -355,7 +438,10 @@ def _audit_summary(audits: List[reports.InvoiceAudit]) -> str:
 def cmd_audit(args: argparse.Namespace) -> int:
     path = config.db_path()
     if not path.exists():
-        _error("no hay nada archivado en %s; ejecuta cyii sync primero" % path)
+        _error(
+            "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
+            contract.NO_DATA,
+        )
         return EXIT_ERROR
 
     try:
@@ -376,15 +462,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         conn.close()
 
     if args.as_json:
-        print(
-            json.dumps(
-                {
-                    "tolerance_pct": reports.DEVIATION_TOLERANCE_PCT,
-                    "invoices": [audit.as_dict() for audit in audits],
-                },
-                ensure_ascii=False,
-                sort_keys=True,
-            )
+        _emit_success(
+            {
+                "tolerance_pct": reports.DEVIATION_TOLERANCE_PCT,
+                "invoices": [audit.as_dict() for audit in audits],
+            }
         )
         return EXIT_OK
 
@@ -403,13 +485,17 @@ def cmd_leaks(args: argparse.Namespace) -> int:
     if args.days < reports.LEAK_CONSECUTIVE_DAYS:
         _error(
             "hacen falta al menos %d días consecutivos para detectar una fuga"
-            % reports.LEAK_CONSECUTIVE_DAYS
+            % reports.LEAK_CONSECUTIVE_DAYS,
+            contract.USAGE,
         )
         return EXIT_USAGE
 
     path = config.db_path()
     if not path.exists():
-        _error("no hay nada archivado en %s; ejecuta cyii sync primero" % path)
+        _error(
+            "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
+            contract.NO_DATA,
+        )
         return EXIT_ERROR
 
     try:
@@ -427,12 +513,10 @@ def cmd_leaks(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
-    print(
-        json.dumps(
-            [leak.as_dict(aliases.get(leak.contract_id)) for leak in leaks],
-            ensure_ascii=False,
-            sort_keys=True,
-        )
+    # leaks is JSON by nature: the envelope is always emitted and --json is a no-op.
+    _emit_success(
+        [leak.as_dict(aliases.get(leak.contract_id)) for leak in leaks],
+        always=True,
     )
     return EXIT_OK
 
@@ -451,22 +535,29 @@ def _resolve_contract(conn, value):
         return None
     matches = store.contracts_matching(conn, value)
     if len(matches) > 1:
-        _error("el alias %r lo usan %d contratos; usa el id" % (value, len(matches)))
+        _error(
+            "el alias %r lo usan %d contratos; usa el id" % (value, len(matches)),
+            contract.AMBIGUOUS_CONTRACT,
+            candidates=matches,
+        )
         return _AMBIGUOUS
     return matches[0] if matches else value
 
 
 def cmd_contract_alias(args: argparse.Namespace) -> int:
     if args.clear and args.name:
-        _error("usa un nombre o --clear, no los dos")
+        _error("usa un nombre o --clear, no los dos", contract.USAGE)
         return EXIT_USAGE
     if not args.clear and not args.name:
-        _error("falta el nombre: cyii contract alias casa")
+        _error("falta el nombre: cyii contract alias casa", contract.USAGE)
         return EXIT_USAGE
 
     path = config.db_path()
     if not path.exists():
-        _error("no hay nada archivado en %s; ejecuta cyii sync primero" % path)
+        _error(
+            "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
+            contract.NO_DATA,
+        )
         return EXIT_ERROR
 
     try:
@@ -479,7 +570,10 @@ def cmd_contract_alias(args: argparse.Namespace) -> int:
     try:
         known = store.list_contracts(conn)
         if not known:
-            _error("no hay contratos archivados; ejecuta cyii sync primero")
+            _error(
+                "no hay contratos archivados; ejecuta cyii sync primero",
+                contract.NO_DATA,
+            )
             return EXIT_ERROR
         if args.contract is not None:
             contract_id = _resolve_contract(conn, args.contract)
@@ -488,12 +582,18 @@ def cmd_contract_alias(args: argparse.Namespace) -> int:
             if contract_id == args.contract and not store.contracts_matching(
                 conn, args.contract
             ):
-                _error("no hay ningún contrato con id o alias %r" % args.contract)
+                _error(
+                    "no hay ningún contrato con id o alias %r" % args.contract,
+                    contract.USAGE,
+                )
                 return EXIT_USAGE
         elif len(known) == 1:
             contract_id = known[0][0]
         else:
-            _error("hay %d contratos; indica cuál con --contract ID" % len(known))
+            _error(
+                "hay %d contratos; indica cuál con --contract ID" % len(known),
+                contract.USAGE,
+            )
             return EXIT_USAGE
         store.set_alias(conn, contract_id, alias)
     except sqlite3.Error as exc:
@@ -502,19 +602,43 @@ def cmd_contract_alias(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
-    print("alias borrado" if alias is None else "alias guardado: %s" % alias)
+    if args.as_json:
+        _emit_success({"alias": alias})
+    else:
+        print("alias borrado" if alias is None else "alias guardado: %s" % alias)
     return EXIT_OK
 
 
 def cmd_guide(args: argparse.Namespace) -> int:
-    del args
-    print(GUIDE_TEXT, end="")
+    if args.as_json:
+        _emit_success({"guide": GUIDE_TEXT})
+    else:
+        print(GUIDE_TEXT, end="")
     return EXIT_OK
 
 
+def _json_parent() -> argparse.ArgumentParser:
+    """Shared --json flag so it may appear before or after the subcommand.
+
+    ``default=SUPPRESS`` keeps a subparser from overwriting the value the main
+    parser already captured: without it, ``cyii --json audit`` would lose it.
+    """
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        default=argparse.SUPPRESS,
+        help="salida legible por máquina (un único objeto JSON en stdout)",
+    )
+    return parent
+
+
 def build_parser() -> argparse.ArgumentParser:
+    common = _json_parent()
     parser = argparse.ArgumentParser(
         prog="cyii",
+        parents=[common],
         description="Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II.",
         epilog=USAGE_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -526,6 +650,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     auth_parser = commands.add_parser(
         "auth",
+        parents=[common],
         help="gestiona la sesión del portal",
         description=(
             "Gestiona la sesión del portal: status dice si la cookie guardada sigue "
@@ -537,6 +662,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     status_parser = auth_commands.add_parser(
         "status",
+        parents=[common],
         help="comprueba si la sesión guardada sigue viva",
         description=(
             "Comprueba contra el portal si la cookie guardada sigue abriendo la zona "
@@ -551,6 +677,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     set_parser = auth_commands.add_parser(
         "set",
+        parents=[common],
         help="valida y guarda una cookie capturada (lee de stdin)",
         description=(
             "Lee una cookie de stdin (nunca por argumento, para no dejarla en el "
@@ -562,6 +689,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     debug_parser = commands.add_parser(
         "debug",
+        parents=[common],
         help="herramientas de diagnóstico",
         description="Herramientas de diagnóstico para cuando el portal cambia de forma.",
     )
@@ -569,6 +697,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     dump_parser = debug_commands.add_parser(
         "dump",
+        parents=[common],
         help="guarda el HTML (y el CSV) de una página del portal para diagnóstico",
         description=(
             "Guarda el HTML de una página del portal, y el CSV de consumo si la "
@@ -582,6 +711,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sync_parser = commands.add_parser(
         "sync",
+        parents=[common],
         help="archiva contratos, consumo y facturas nuevas",
         description=(
             "Archiva contratos, los últimos días de consumo (diario y horario) y las "
@@ -595,9 +725,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="días de consumo a revisar (por defecto %d)" % sync.DEFAULT_DAYS,
     )
     sync_parser.add_argument(
-        "--json", action="store_true", dest="as_json", help="salida legible por máquina"
-    )
-    sync_parser.add_argument(
         "--quiet", action="store_true", help="no imprime nada si no hay novedades"
     )
     sync_parser.add_argument(
@@ -607,6 +734,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     audit_parser = commands.add_parser(
         "audit",
+        parents=[common],
         help="compara cada factura con el consumo medido de su periodo",
         description=(
             "Compara cada factura archivada con la suma del consumo medido de su "
@@ -616,13 +744,11 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument(
         "--contract", metavar="ID", help="audita solo las facturas de un contrato"
     )
-    audit_parser.add_argument(
-        "--json", action="store_true", dest="as_json", help="salida legible por máquina"
-    )
     audit_parser.set_defaults(func=cmd_audit)
 
     leaks_parser = commands.add_parser(
         "leaks",
+        parents=[common],
         help="detecta consumo nocturno continuo (posible fuga)",
         description=(
             "Busca consumo nocturno continuo, que es como se ve una fuga: el mínimo "
@@ -640,6 +766,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     contract_parser = commands.add_parser(
         "contract",
+        parents=[common],
         help="gestiona los contratos archivados",
         description="Gestiona los contratos archivados, sobre todo sus nombres cortos.",
     )
@@ -647,6 +774,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     alias_parser = contract_commands.add_parser(
         "alias",
+        parents=[common],
         help="pon un nombre corto a un contrato",
         description=(
             "Pone un nombre corto (casa) a un contrato para no ver su número; con "
@@ -664,6 +792,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     guide_parser = commands.add_parser(
         "guide",
+        parents=[common],
         help="explica el CLI sin conexión, como un manual corto",
         description=(
             "Explica el CLI entero sin conexión y sin abrir el README: qué hace, la "
@@ -675,17 +804,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     return parser
 
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    as_json = bool(getattr(args, "as_json", False))
+    args.as_json = as_json
+    _begin(as_json)
+
     handler = getattr(args, "func", None)
     if handler is None:
         parser.print_help(sys.stderr)
-        return EXIT_USAGE
+        _error("falta un comando", contract.USAGE)
+        code = EXIT_USAGE
+    else:
+        try:
+            code = handler(args)
+        except Exception as exc:  # last resort: never print a traceback that may embed a secret
+            _error(f"error inesperado ({type(exc).__name__}); revisa la sesión y reintenta")
+            code = EXIT_ERROR
 
-    try:
-        return handler(args)
-    except Exception as exc:  # last resort: never print a traceback that may embed a secret
-        _error(f"error inesperado ({type(exc).__name__}); revisa la sesión y reintenta")
-        return EXIT_ERROR
+    _finish(code)
+    return code

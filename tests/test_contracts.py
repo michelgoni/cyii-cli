@@ -151,7 +151,7 @@ def test_cli_leaks_shows_the_alias(monkeypatch, tmp_path, capsys):
 
     code = cli.main(["leaks"])
 
-    payload = json.loads(capsys.readouterr().out)
+    payload = json.loads(capsys.readouterr().out)["data"]
     assert code == 0
     assert payload[0]["alias"] == "casa"
     assert payload[0]["days_flagged"] == 7

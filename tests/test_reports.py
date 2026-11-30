@@ -302,7 +302,7 @@ def test_cli_audit_json_output(monkeypatch, tmp_path, capsys):
 
     code = cli.main(["audit", "--json"])
 
-    payload = json.loads(capsys.readouterr().out)
+    payload = json.loads(capsys.readouterr().out)["data"]
     assert code == 0
     assert payload["tolerance_pct"] == 5.0
     assert len(payload["invoices"]) == 1
@@ -613,7 +613,7 @@ def test_cli_leaks_prints_json(monkeypatch, tmp_path, capsys):
 
     code = cli.main(["leaks"])
 
-    payload = json.loads(capsys.readouterr().out)
+    payload = json.loads(capsys.readouterr().out)["data"]
     assert code == 0
     assert len(payload) == 1
     assert payload[0]["contract"] == CONTRACT
@@ -627,7 +627,7 @@ def test_cli_leaks_prints_an_empty_list_when_clean(monkeypatch, tmp_path, capsys
     code = cli.main(["leaks"])
 
     assert code == 0
-    assert json.loads(capsys.readouterr().out) == []
+    assert json.loads(capsys.readouterr().out)["data"] == []
 
 
 def test_cli_leaks_says_when_there_is_not_enough_data(monkeypatch, tmp_path, capsys):
@@ -639,7 +639,7 @@ def test_cli_leaks_says_when_there_is_not_enough_data(monkeypatch, tmp_path, cap
 
     code = cli.main(["leaks"])
 
-    payload = json.loads(capsys.readouterr().out)
+    payload = json.loads(capsys.readouterr().out)["data"]
     assert code == 0
     assert payload == [
         {

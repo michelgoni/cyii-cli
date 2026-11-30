@@ -182,7 +182,7 @@ def test_cli_sync_json_output(monkeypatch, tmp_path, capsys):
 
     code = cli.main(["sync", "--days", "2", "--json"])
 
-    payload = json.loads(capsys.readouterr().out)
+    payload = json.loads(capsys.readouterr().out)["data"]
     assert code == 0
     assert payload["contracts"] == 1
     assert payload["readings_new"] == 78

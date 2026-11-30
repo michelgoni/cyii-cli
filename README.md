@@ -86,6 +86,9 @@ no abría la zona privada al día siguiente. Captura una nueva antes de cada
 
 ## Comandos
 
+Todos aceptan `--json`, antes o después del subcomando: una sola salida JSON,
+legible por máquina. Ver [Para scripts y agentes](#para-scripts-y-agentes).
+
 | Comando | Qué hace |
 |---|---|
 | `cyii guide` | Explica el CLI entero sin conexión: qué hace, la cookie en cuatro pasos, el flujo y los códigos de salida. |
@@ -93,7 +96,7 @@ no abría la zona privada al día siguiente. Captura una nueva antes de cada
 | `cyii auth set` | Lee una cookie de stdin, la valida y la guarda. |
 | `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (2 por defecto) y las facturas nuevas. |
 | `cyii audit [--contract ID] [--json]` | Compara cada factura con el consumo medido de su periodo. |
-| `cyii leaks [--days 14]` | Busca consumo nocturno continuo (posible fuga). |
+| `cyii leaks [--days 14] [--json]` | Busca consumo nocturno continuo (posible fuga). |
 | `cyii contract alias [NOMBRE] [--contract ID\|ALIAS] [--clear]` | Pone un nombre corto a un contrato (`casa`) para no ver el número; con `--clear` lo borra. |
 | `cyii debug dump --page consumo\|facturas --out DIR` | Guarda el HTML (y el CSV) tal cual llega, para diagnóstico. |
 
@@ -130,10 +133,10 @@ Fugas: el mínimo horario entre las 02:00 y las 05:00 de cada día. Si no baja d
 
 ```console
 $ cyii leaks --days 14
-[{"contract": "999999999", "alias": "casa", "days_flagged": 9, "first_day": "2026-11-21", "last_day": "2026-11-29", "night_avg_m3": 0.012, "insufficient": false}]
+{"ok": true, "data": [{"contract": "999999999", "alias": "casa", "days_flagged": 9, "first_day": "2026-11-21", "last_day": "2026-11-29", "night_avg_m3": 0.012, "insufficient": false}]}
 ```
 
-Una lista vacía significa **comprobado y limpio**. Si al contrato le falta una
+Un `data` vacío significa **comprobado y limpio**. Si al contrato le falta una
 semana completa de noches con lectura, el CLI no adivina: devuelve un objeto con
 `"insufficient": true` y `nights_with_data`, para que se sepa que ese contrato
 no se pudo juzgar.
@@ -173,6 +176,39 @@ El CLI nunca rellena un hueco con estimaciones:
   hay una semana completa de noches.
 
 Cero es agua que no corrió; hueco es agua que no se sabe.
+
+## Para scripts y agentes
+
+`--json` vale en cualquier posición (`cyii --json audit` y `cyii audit --json`
+son lo mismo) y deja **exactamente un objeto JSON en stdout**, también cuando
+algo falla. La prosa humana se va a stderr.
+
+Éxito y fallo tienen la misma forma:
+
+```json
+{"ok": true, "data": {"tolerance_pct": 5.0, "invoices": []}}
+{"ok": false, "error": {"type": "session_expired", "message": "sesión caducada", "retryable": false, "human_fix": "captura una cookie nueva del navegador y ejecuta: pbpaste | cyii auth set"}}
+```
+
+Los códigos de salida no cambian; `error.type` los afina para que no haya que
+leer el mensaje. Un código 1 puede ser `no_data` (te falta `cyii sync`) o
+`internal` (falló el disco), y solo el tipo los distingue.
+
+| `type` | exit | `retryable` | Qué hace el agente |
+|---|---|---|---|
+| `internal` | 1 | no | parar y contarlo |
+| `no_data` | 1 | no | ejecutar `cyii sync` |
+| `usage` | 2 | no | corregir los argumentos |
+| `ambiguous_contract` | 2 | no | elegir un `candidates` y pasar `--contract` |
+| `session_expired` | 3 | no | pedir a la persona una cookie nueva |
+| `unexpected_format` | 4 | no | contarlo: el portal cambió |
+| `rate_limited` | 5 | sí | esperar 30 s y reintentar |
+
+`leaks` es JSON por naturaleza: emite la envoltura siempre y `--json` no cambia
+nada. `auth status --json` responde `{"valid": true, "captured_at": ...}`.
+
+Cambio incompatible en 0.2.0: la carga útil de `sync`, `audit` y `leaks` vive
+ahora dentro de `data`.
 
 ## Códigos de salida
 
