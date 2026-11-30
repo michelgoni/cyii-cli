@@ -19,7 +19,12 @@ from pathlib import Path
 from typing import Dict, Mapping, Optional, Union
 
 CERT_PATH = Path(__file__).resolve().parent / "certs" / "sectigo_ov_r36.pem"
-SYSTEM_CA_FILE = Path("/etc/ssl/cert.pem")
+SYSTEM_CA_FILES = (
+    Path("/etc/ssl/cert.pem"),  # macOS and some BSDs
+    Path("/etc/ssl/certs/ca-certificates.crt"),  # Debian, Ubuntu
+    Path("/etc/pki/tls/certs/ca-bundle.crt"),  # Fedora, RHEL
+    Path("/etc/ssl/ca-bundle.pem"),  # openSUSE
+)
 TIMEOUT_SECONDS = 30
 RETRY_BACKOFF_SECONDS = 2.0
 MAX_ATTEMPTS = 2
@@ -47,23 +52,34 @@ class Response:
         return self.headers.get(name.lower(), default)
 
 
+def _system_ca_file() -> Optional[Path]:
+    """First system CA bundle that exists, or None when the build has roots."""
+    for candidate in SYSTEM_CA_FILES:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def build_ssl_context() -> ssl.SSLContext:
     """Return a verifying SSL context that also trusts the bundled intermediate.
 
-    System roots are used when available. macOS Python builds that ship without
-    a default CA bundle fall back to ``/etc/ssl/cert.pem``.
+    System roots are used when available. Python builds that ship without a
+    default CA bundle (macOS framework builds, the Linux toolcache ones) fall
+    back to the usual system bundle locations.
     """
     if not CERT_PATH.is_file():
         raise FileNotFoundError(f"missing bundled intermediate certificate: {CERT_PATH}")
 
     context = ssl.create_default_context()
     if not context.get_ca_certs():
-        if not SYSTEM_CA_FILE.is_file():
+        bundle = _system_ca_file()
+        if bundle is None:
             raise ssl.SSLError(
-                "no system CA bundle found; expected /etc/ssl/cert.pem or a "
-                "Python build with default roots"
+                "no system CA bundle found; expected one of %s or a Python"
+                " build with default roots"
+                % ", ".join(str(path) for path in SYSTEM_CA_FILES)
             )
-        context = ssl.create_default_context(cafile=str(SYSTEM_CA_FILE))
+        context.load_verify_locations(cafile=str(bundle))
     context.load_verify_locations(str(CERT_PATH))
     return context
 

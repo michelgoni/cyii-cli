@@ -33,6 +33,18 @@ def test_ssl_context_loads_intermediate():
     assert INTERMEDIATE_CN in _common_names(context)
 
 
+def test_ssl_context_falls_back_to_a_system_bundle(monkeypatch):
+    empty = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    monkeypatch.setattr(
+        http.ssl, "create_default_context", lambda *args, **kwargs: empty
+    )
+    monkeypatch.setattr(http, "SYSTEM_CA_FILES", (CERT_PATH,))
+
+    context = http.build_ssl_context()
+
+    assert INTERMEDIATE_CN in _common_names(context)
+
+
 @pytest.mark.live
 def test_fetch_homepage_live():
     response = fetch(PORTAL_HOME)
