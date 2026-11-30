@@ -4,6 +4,8 @@
 
 **Producto:** esto no es un script privado. Es una herramienta que **cualquier cliente del Canal** pueda instalar y usar con su propia cuenta, igual que la gente instala el CLI de Naturgy. Michel es el primero que la usa, pero el diseño, el README y los tests se escriben pensando en un desconocido que llega de GitHub sin contexto.
 
+**Segundo camino de uso (Fase 3):** además de una persona en la terminal, el CLI se opera desde un agente con shell —OpenCode, Claude, Hermes— que lee `--json`. El CLI sigue siendo la base y el agente **no necesita MCP** para usarlo. Lo que falta no es capacidad, es **contrato** (envoltura JSON y errores tipados) y **descubrimiento** (`cyii instruct --json` y un `SKILL.md`).
+
 **Dónde corre:** en el Mac de Michel, no en el VPS. Todo el proyecto, los datos y la programación viven en macOS. El VPS no interviene en nada.
 
 **Arquitectura:** CLI de Python **solo stdlib** (`urllib`, `ssl`, `http.cookiejar`, `sqlite3`, `csv`, `html.parser`, `argparse`), compatible con **Python 3.9+** (`from __future__ import annotations` en todos los módulos, nada de `match` ni de tipos unión en runtime). Cero dependencias de ejecución: si mañana desaparece el venv, el CLI sigue funcionando. `pytest` es la única dependencia de desarrollo y vive en un `.venv` local. Fuente de verdad: SQLite en `~/cyii-data/cyii.db` + PDFs en `~/cyii-data/invoices/`. La autenticación **no** la hace el CLI: lee una cookie de sesión ya capturada del Chrome del Mac.
@@ -18,7 +20,7 @@
 
 ## Protocolo de ejecución (leer antes que nada)
 
-Este plan se ejecutó en trece vueltas (Tareas 0 a 12), una por tarea; la Tarea 13 es una fase posterior y sigue el mismo protocolo. El usuario **no** va a escribir instrucciones adicionales: solo la palabra `siguiente`. Todo lo que necesitas saber está aquí. Si algo no está aquí ni en `fixtures/`, se pregunta; no se improvisa.
+Este plan se ejecutó en trece vueltas (Tareas 0 a 12), una por tarea; la Tarea 13 y las Tareas 14 a 16 son fases posteriores y siguen el mismo protocolo. El usuario **no** va a escribir instrucciones adicionales: solo la palabra `siguiente`. Todo lo que necesitas saber está aquí. Si algo no está aquí ni en `fixtures/`, se pregunta; no se improvisa.
 
 1. **Una tarea por turno.** El primer mensaje del usuario será `empieza` y significa ejecutar la Tarea 0. Después, ejecuta la tarea, verifica, commitea, informa y **para**. No empieces la siguiente aunque el usuario diga "hazlo todo", "sigue" o "no pares". La única señal válida para continuar es `siguiente`.
 2. **Orden estricto.** De la Tarea 0 a la 12, sin adelantos. Si una tarea depende de otra que no está hecha, no la empieces.
@@ -459,9 +461,82 @@ Esta tarea no estaba en las trece vueltas originales: nace de usar el producto. 
 
 ---
 
+## Fase 3 — Camino agente (Tareas 14–16)
+
+**Qué se persigue.** Un agente con shell —OpenCode, Claude, Hermes— opera el CLI leyendo JSON, sin MCP y sin capa intermedia. **Nada de esto añade capacidad**: hoy un agente con shell ya puede llamar a `bin/cyii`. Lo que falta es un **contrato** que el agente pueda razonar sin adivinar y una **puerta de descubrimiento** para que sepa que el CLI existe.
+
+**Prior art (verificado 2026-11-30).** `ivorpad/mercadona-cli` (★337) y `Jotis86/naturgy_cli`, el que inspiró este proyecto, **no tienen MCP**: el agente entra por shell y lee `--json`. `berendgort/mercadona-cli` publica MCP como **extra del mismo paquete** (`mercadona-cli[mcp]`) y, sobre todo, `merca instruct --json` con la taxonomía `ok` / `error_type` / `retryable` / `human_fix`. `abracadabra50/open-supermarkets` (★144) ofrece CLI · HTTP · MCP · Skills sobre un mismo núcleo. Conclusión: el ecosistema converge en **núcleo CLI + contrato JSON + adaptador opcional**, y el contrato va primero.
+
+**Lo que esta fase NO hace.** No implementa MCP (ver Fase 4), no cambia la autenticación y no elimina el paso humano de `sync`: la cookie sigue caducando y alguien tiene que capturarla en Chrome. El resto de comandos funcionan sobre el archivo, sin humano y sin red.
+
+**Regla de la fase.** El contrato no se escribe a mano al lado del código: se genera desde `build_parser()`, para que `--help`, `instruct` y `SKILL.md` no puedan divergir de lo que el CLI realmente acepta. Es la misma razón por la que `USAGE_EPILOG` y `GUIDE_TEXT` viven en `cyii/cli.py` desde la Tarea 13.
+
+### Tarea 14 — Contrato JSON uniforme
+
+**Commit:** `feat(cli): add a uniform json contract for agents`
+
+Hoy conviven tres dialectos: `sync --json`, `audit --json` y `leaks`, que emite JSON sin bandera. Un agente tiene que memorizar cuál habla cuál. Se unifican en uno solo.
+
+- **Módulo nuevo `cyii/contract.py`:** `success(data)` y `failure(type, message, retryable, human_fix, **extra)`. Éxito `{"ok": true, "data": ...}`; fallo `{"ok": false, "error": {...}}`.
+- **`--json` global:** se acepta antes o después del subcomando (`cyii --json audit` y `cyii audit --json`), con un parser padre compartido. Con `--json`, stdout lleva **exactamente un** objeto JSON y nada más, en éxito y en fallo; la prosa humana sigue por stderr. Los **códigos de salida no cambian** (0/1/2/3/4/5), porque ya son contrato.
+- **Taxonomía** (el código manda; el tipo lo refina):
+
+  | `type` | exit | `retryable` | `human_fix` |
+  |---|---|---|---|
+  | `internal` | 1 | no | — |
+  | `no_data` | 1 | no | `Ejecuta cyii sync primero` |
+  | `usage` | 2 | no | — |
+  | `ambiguous_contract` | 2 | no | devuelve `candidates` |
+  | `session_expired` | 3 | no | los cuatro pasos de la cookie |
+  | `unexpected_format` | 4 | no | — |
+  | `rate_limited` | 5 | sí | `Espera 30 s y reintenta` |
+
+- **Cambio incompatible, y se asume:** la carga útil de `sync`, `audit` y `leaks` pasa dentro de `data`. Un solo dialecto vale más que dos para siempre; el proyecto está en `0.1.0` y el único consumidor real es el README. Sube a **`0.2.0`** y el README documenta envoltura y tabla.
+- **`leaks`:** su salida es JSON por naturaleza, así que emite la envoltura siempre y `--json` es un no-op documentado. No se le inventa una tabla humana que nadie ha pedido.
+- **Nunca** entran en la envoltura la cookie, el contenido de `session.json` ni datos personales; `debug dump` devuelve solo rutas y conteos.
+- **Tests:** cada código de salida mapea a su tipo con su `retryable` y su `human_fix`; `--json` funciona en las dos posiciones; stdout tiene un solo objeto y nada más; `ok:false` implica exit distinto de cero; la envoltura de éxito aparece en todos los comandos; ningún secreto en la salida; los seis códigos siguen devolviéndose igual (regresión).
+
+**Hecho cuando:** todos los comandos emiten la envoltura con `--json`, los seis códigos conservan su significado, el README documenta envoltura y taxonomía, `.venv/bin/python -m pytest -q` en verde y un solo commit.
+
+### Tarea 15 — `cyii instruct --json`
+
+**Commit:** `feat(cli): teach agents to use the cli`
+
+Un agente que solo tiene el binario no sabe qué puede hacer. `instruct` se lo dice: estático, sin sesión, sin base de datos y sin red, igual que `guide`.
+
+- **Generado desde el parser, no escrito a mano:** recorre `build_parser()` y publica cada comando con sus argumentos, qué devuelve y qué códigos puede dar. Si mañana se añade un comando, aparece sin tocar el texto.
+- **Curado a mano** (constantes junto al código, como `GUIDE_TEXT`): los `flows` —la secuencia `auth set` → `sync` → `audit` → `leaks`, con `sync` marcado como el único paso que exige humano— y las `rules` —el CLI es de solo lectura contra el portal; no se imprime ni se pega una cookie en el chat; un exit 3 significa pedirle al humano una cookie nueva, no reintentar.
+- **Forma:** `{"ok": true, "data": {"commands": [...], "error_types": [...], "flows": [...], "rules": [...]}}`, la misma envoltura de la Tarea 14.
+- **Tests:** JSON válido; cada comando de `build_parser()` aparece en `commands` (test de consistencia, el que tiene valor); los seis códigos y sus tipos aparecen; menciona `auth set` y `sync`; sale 0 con `HOME` vacío, sin sesión y sin base de datos; no filtra secretos.
+
+**Hecho cuando:** `cyii instruct --json` parsea, lista todos los comandos que el parser conoce, funciona sin sesión ni archivo, el suite está en verde y un solo commit.
+
+### Tarea 16 — `SKILL.md` y la puerta de descubrimiento
+
+**Commit:** `docs: add an agent skill for the cli`
+
+El contrato le dice al agente **qué** puede hacer; todavía no sabe que existe. `SKILL.md` es la puerta: OpenCode y los clientes que leen skills lo cargan y saben cuándo usar `cyii`.
+
+- **`SKILL.md` en la raíz**, con frontmatter YAML (`name: cyii`, `description` con los disparadores: consumo de agua, factura, fuga, contador, Canal de Isabel II) y cuerpo corto: cuándo usarlo, cuándo no, el paso humano de la cookie, el flujo, la tabla de errores con qué hacer en cada uno y la regla de privacidad. Apunta a `cyii instruct --json` como fuente de verdad en vez de duplicar la lista de comandos.
+- **Consistencia con el parser:** todo `cyii <comando>` que mencione el `SKILL.md` tiene que existir en `build_parser()`. Es el test que impide que la skill envejezca en silencio.
+- **README:** sección nueva "Para agentes" con `cyii instruct --json`, el `SKILL.md` y una frase que deje claro el límite: el agente hace `audit` y `leaks` solo; `sync` necesita a una persona para la cookie.
+- **`cyii guide`:** una línea que menciona `instruct` y la skill para quien llegue por la terminal.
+- **Tests:** el frontmatter se parsea sin PyYAML (lectura mínima de las líneas `clave: valor`); `name` y `description` existen; cada comando mencionado existe en el parser; el README menciona `SKILL.md` e `instruct`; no aparece ningún secreto.
+
+**Hecho cuando:** OpenCode lista la skill, el test de consistencia pasa, el README y `guide` la mencionan, el suite está en verde y un solo commit.
+
+## Fase 4 — no comprometida (MCP y cookie refrescable)
+
+No se empieza sin decisión de Michel. Dos candidatos, en este orden:
+
+- **¿Emite el portal algo refrescable?** Si existe un token que renueve sin captcha, `sync` deja de necesitar humano y desaparece la mitad de la fricción. Exige sesión real, así que no se puede investigar sin Michel. Vale más que diez adaptadores MCP, y por eso va antes que ellos.
+- **`cyii-cli[mcp]`** como extra opcional del mismo paquete, con cinco tools (`status`, `sync` acotado, `audit`, `leaks`, `contracts`) y `cyii/mcp.py` con la stdlib (JSON-RPC 2.0 sobre stdio, sin SDK). Solo aporta descubrimiento y alcance: la capacidad ya está en el CLI. Al planificarlo hay que decidir si el extra rompe la promesa de cero dependencias —no lo hace, pero se documenta—.
+
+---
+
 ## Estado de ejecución
 
-Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `219 passed, 4 deselected`.
+Última actualización: 2026-11-30. Verificación: `.venv/bin/python -m pytest -q` → `221 passed, 4 deselected`.
 
 | Tarea | Commit | Estado |
 |---|---|---|
@@ -479,8 +554,13 @@ Esta tarea no estaba en las trece vueltas originales: nace de usar el producto. 
 | 11 — Programación en macOS y README base | `docs: usage, launchd schedule and cookie refresh procedure` | hecho |
 | 12 — Empaquetado, CI y README público | `chore: packaging, ci and public readme` | hecho |
 | 13 — Documentación en el terminal (fase 2) | `feat(cli): document the CLI from the terminal` | hecho |
+| 14 — Contrato JSON uniforme | — | pendiente |
+| 15 — `cyii instruct --json` | — | pendiente |
+| 16 — `SKILL.md` y descubrimiento | — | pendiente |
 
 Notas de ejecución:
+
+- La Fase 3 (Tareas 14–16) se planifica el 2026-11-30 tras revisar el ecosistema: `naturgy_cli` e `ivorpad/mercadona-cli` **no** tienen MCP y el agente los usa por shell leyendo JSON; `berendgort/mercadona-cli` publica MCP como extra y `instruct --json`; `open-supermarkets` ofrece CLI · HTTP · MCP · Skills sobre un núcleo. Decisión: contrato primero, descubrimiento después, MCP al final y opcional. El paso humano de `sync` no se toca en esta fase.
 
 - Los huecos del archivo son del portal, no de la petición (2026-11-30): pedido el 19–25 de agosto y el 26 de agosto–1 de septiembre, el portal responde 200 con un CSV válido y **solo la cabecera**, mientras la ventana de control 3–9 de septiembre devuelve las filas con su `Periodo` exacto. Mismo código, misma sesión, mismo contrato. La retención no lo explica: el 15–18 de agosto es más antiguo y sí se sirve. El corte va del 18 de agosto a media mañana al 3 de septiembre y parece una caída de telelectura, pero eso ya no es demostrable desde el CLI. Documentado en `cyii guide` ("Si faltan días") y en el README; `audit` ya lo marca `s/d` y `leaks` `insufficient`.
 
