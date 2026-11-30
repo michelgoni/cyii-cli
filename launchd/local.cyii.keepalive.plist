@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.cyii.keepalive</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__CYII_REPO__/bin/cyii</string>
+		<string>auth</string>
+		<string>status</string>
+		<string>--quiet</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>600</integer>
+	<key>StandardOutPath</key>
+	<string>__CYII_HOME__/cyii-data/keepalive.log</string>
+	<key>StandardErrorPath</key>
+	<string>__CYII_HOME__/cyii-data/keepalive.err</string>
+</dict>
+</plist>

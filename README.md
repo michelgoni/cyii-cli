@@ -88,7 +88,7 @@ no abría la zona privada al día siguiente. Captura una nueva antes de cada
 
 | Comando | Qué hace |
 |---|---|
-| `cyii auth status` | Dice si la cookie guardada sigue viva. |
+| `cyii auth status [--quiet]` | Dice si la cookie guardada sigue viva (`--quiet`: calla si está bien). |
 | `cyii auth set` | Lee una cookie de stdin, la valida y la guarda. |
 | `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (2 por defecto) y las facturas nuevas. |
 | `cyii audit [--contract ID] [--json]` | Compara cada factura con el consumo medido de su periodo. |
@@ -184,6 +184,32 @@ Solo tiene sentido si tu sesión aguanta la noche. Si caduca, el `sync` sale con
 código 3 sin archivar nada: en ese caso, lanza `cyii sync` a mano después de
 iniciar sesión. El repo **no instala** el LaunchAgent: copiarlo y darlo de alta
 es el paso de arriba.
+
+### Mantener la sesión viva (opcional)
+
+La cookie no caduca por reloj: caduca por **inactividad**. Medido en un Mac
+real, tras unos 70 minutos sin usar la sesión ya no abre la zona privada.
+`launchd/local.cyii.keepalive.plist` lanza `cyii auth status --quiet` cada 10
+minutos para que ese contador no llegue a cero: capturas la cookie una vez y la
+sesión se mantiene mientras el Mac esté despierto.
+
+```bash
+REPO="$HOME/Documents/repos/CIIICLI"
+sed -e "s|__CYII_REPO__|$REPO|g" -e "s|__CYII_HOME__|$HOME|g" \
+  launchd/local.cyii.keepalive.plist > ~/Library/LaunchAgents/local.cyii.keepalive.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cyii.keepalive.plist
+```
+
+Para quitarlo:
+
+```bash
+launchctl bootout gui/$(id -u)/local.cyii.keepalive
+rm ~/Library/LaunchAgents/local.cyii.keepalive.plist
+```
+
+launchd no corre con el Mac dormido: si lo dejas cerrado más de una hora, la
+sesión caduca igual y toca capturar otra cookie. Los fallos quedan en
+`~/cyii-data/keepalive.err`.
 
 ## Desinstalar y borrar los datos
 

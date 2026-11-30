@@ -286,6 +286,30 @@ def test_cli_auth_status_reports_valid_session(monkeypatch, tmp_path, capsys):
     assert SECRET not in captured.out + captured.err
 
 
+def test_cli_auth_status_quiet_prints_nothing_when_valid(monkeypatch, tmp_path, capsys):
+    point_session_at(monkeypatch, tmp_path)
+    auth.save_session(auth.Session(cookies={"JSESSIONID": SECRET}, captured_at=CAPTURED_AT))
+    monkeypatch.setattr(auth, "fetch", make_fetcher(make_response(200)))
+
+    code = cli.main(["auth", "status", "--quiet"])
+
+    captured = capsys.readouterr()
+    assert code == cli.EXIT_OK
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_cli_auth_status_quiet_still_reports_expiry(monkeypatch, tmp_path, capsys):
+    point_session_at(monkeypatch, tmp_path)
+    auth.save_session(auth.Session(cookies={"JSESSIONID": SECRET}))
+    monkeypatch.setattr(auth, "fetch", make_fetcher(make_response(302, LOGIN_REDIRECT)))
+
+    code = cli.main(["auth", "status", "--quiet"])
+
+    assert code == cli.EXIT_SESSION
+    assert "caducada" in capsys.readouterr().err
+
+
 def test_cli_auth_status_reports_expired_session(monkeypatch, tmp_path, capsys):
     point_session_at(monkeypatch, tmp_path)
     auth.save_session(auth.Session(cookies={"JSESSIONID": SECRET}))

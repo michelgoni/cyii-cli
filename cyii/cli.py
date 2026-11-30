@@ -77,15 +77,17 @@ def _write_private(path: Path, payload: bytes) -> None:
 
 
 def cmd_auth_status(args: argparse.Namespace) -> int:
-    del args
     session, code = _session_or_exit()
     if session is None:
         return code
 
     result = auth.validate_session(session, retry_delay=RETRY_PAUSE_SECONDS)
     if result.status == auth.STATUS_VALID:
-        captured = f", capturada el {session.captured_at}" if session.captured_at else ""
-        print(f"sesión válida{captured}")
+        if not args.quiet:
+            captured = (
+                f", capturada el {session.captured_at}" if session.captured_at else ""
+            )
+            print(f"sesión válida{captured}")
         return EXIT_OK
     if result.status == auth.STATUS_EXPIRED:
         _error("sesión caducada, captura una cookie nueva")
@@ -438,6 +440,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     status_parser = auth_commands.add_parser(
         "status", help="comprueba si la sesión guardada sigue viva"
+    )
+    status_parser.add_argument(
+        "--quiet", action="store_true", help="no imprime nada si la sesión es válida"
     )
     status_parser.set_defaults(func=cmd_auth_status)
 
