@@ -39,6 +39,7 @@ def test_ci_runs_the_offline_suite_on_the_supported_matrix():
     text = WORKFLOW.read_text(encoding="utf-8")
 
     assert "ubuntu-latest" in text
+    assert "ubuntu-22.04" in text
     assert "macos-latest" in text
     assert '"3.9"' in text
     assert '"3.12"' in text
