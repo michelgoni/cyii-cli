@@ -210,6 +210,21 @@ nada. `auth status --json` responde `{"valid": true, "captured_at": ...}`.
 Cambio incompatible en 0.2.0: la carga útil de `sync`, `audit` y `leaks` vive
 ahora dentro de `data`.
 
+## Para agentes
+
+`cyii instruct --json` publica el mapa completo del CLI —comandos, opciones,
+tipos de error, el flujo y las reglas— generado desde el propio parser, así que
+no puede quedarse atrás de `--help`. Es la primera llamada que debería hacer un
+agente: unos 4 KB, sin sesión y sin tocar la base de datos.
+
+El repo incluye además [`SKILL.md`](SKILL.md), una skill que le dice al agente
+cuándo usar `cyii` y cuáles son los límites. OpenCode y los clientes que leen
+skills la cargan sola.
+
+El límite que ningún agente salva: `cyii sync` necesita una cookie que solo una
+persona puede capturar del navegador. `audit`, `leaks` y el resto funcionan
+sobre el archivo, sin humano y sin red.
+
 ## Códigos de salida
 
 Pensados para scripts:

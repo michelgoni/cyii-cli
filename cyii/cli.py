@@ -94,6 +94,7 @@ Los comandos
   cyii leaks      detección de fugas
   cyii contract   nombres cortos para los contratos
   cyii debug      volcados de HTML para diagnóstico
+  cyii instruct   mapa en JSON para agentes; la skill vive en SKILL.md
 
 Dónde vive todo
   datos     ~/cyii-data/  (cyii.db, invoices/)

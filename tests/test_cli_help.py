@@ -12,7 +12,7 @@ import pytest
 
 from cyii import auth, cli, config
 
-COMMANDS = ("auth", "sync", "audit", "leaks", "contract", "debug")
+COMMANDS = ("auth", "sync", "audit", "leaks", "contract", "debug", "instruct")
 SECRET = "s3cr3t-jsession-value"
 
 
@@ -24,7 +24,7 @@ def help_text(capsys, argv):
     return capsys.readouterr().out
 
 
-def test_root_help_lists_the_six_commands(capsys):
+def test_root_help_lists_every_command(capsys):
     out = help_text(capsys, ["--help"])
 
     for command in COMMANDS:

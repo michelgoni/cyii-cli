@@ -1,0 +1,60 @@
+---
+name: cyii
+description: Consulta el consumo de agua, las lecturas del contador y las facturas del Canal de Isabel II desde un SQLite local. Úsalo cuando pregunten por consumo de agua, facturas, lecturas del contador, fugas o desviaciones del Canal de Isabel II.
+---
+
+# cyii
+
+Archiva y consulta el consumo de agua, las lecturas del contador y las facturas
+del Canal de Isabel II en un SQLite local (`~/cyii-data/cyii.db`). El CLI es de
+**solo lectura** contra el portal: consulta y descarga, nada más.
+
+## Antes de nada
+
+Ejecuta `cyii instruct --json`. Ahí está el mapa completo —comandos, opciones,
+tipos de error, el flujo y las reglas— generado desde el propio parser. No
+memorices comandos de esta página.
+
+## Cuándo usarlo
+
+- El usuario pregunta por su consumo de agua, sus facturas o sus lecturas.
+- Quiere saber si hay una fuga.
+- Quiere comparar lo facturado con lo que midió el contador.
+
+## Cuándo no usarlo
+
+- Pagos, altas, bajas o comunicar lecturas: el CLI no lo hace.
+- Si todavía no hay archivo, primero `cyii sync`, y eso necesita a una persona.
+
+## El único paso humano
+
+`cyii auth set` lee una cookie de sesión de stdin; la cookie sale de Chrome. Un
+agente no puede capturarla. **Nunca pidas la cookie en el chat ni la pegues**:
+pide a la persona que la capture y ejecute `pbpaste | cyii auth set` en su
+terminal.
+
+Con exit 3 (`type: session_expired`) no reintentes: pide una cookie nueva.
+
+## Flujo
+
+1. `cyii sync` — archiva lo nuevo. Necesita cookie y red.
+2. `cyii audit` — factura frente a consumo medido. Sin red.
+3. `cyii leaks` — consumo nocturno continuo. Sin red.
+
+## Errores
+
+| `type` | exit | Qué hacer |
+|---|---|---|
+| `no_data` | 1 | ejecutar `cyii sync` |
+| `session_expired` | 3 | pedir a la persona una cookie nueva |
+| `rate_limited` | 5 | esperar 30 s y reintentar una vez |
+| `unexpected_format` | 4 | contarlo: el portal cambió |
+| `usage` | 2 | corregir los argumentos |
+| `ambiguous_contract` | 2 | elegir un contrato con `--contract` |
+| `internal` | 1 | parar y contarlo |
+
+## Privacidad
+
+Los datos viven en el disco del usuario. Lo que preguntes viaja al proveedor del
+modelo. Nunca imprimas ni pegues en el chat la cookie ni el contenido de
+`session.json`.
