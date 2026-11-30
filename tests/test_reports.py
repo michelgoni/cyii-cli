@@ -138,6 +138,30 @@ def test_audit_withholds_the_deviation_when_the_period_has_gaps(tmp_path):
     assert audit.flagged is False
 
 
+def test_audit_flags_provable_overbilling_when_the_period_has_gaps(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 1.0)
+
+    audit = _audit_one(tmp_path, invoice, _days(start, 5, 0.3))
+
+    assert audit.complete is False
+    assert audit.deviation_lower_bound is True
+    assert audit.deviation_pct == pytest.approx(50.0)
+    assert audit.flagged is True
+
+
+def test_audit_does_not_flag_a_small_surplus_when_the_period_has_gaps(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    invoice = _invoice_row("A1", start, start + datetime.timedelta(days=9), 1.0)
+
+    audit = _audit_one(tmp_path, invoice, _days(start, 5, 0.205))
+
+    assert audit.complete is False
+    assert audit.deviation_pct is None
+    assert audit.deviation_lower_bound is False
+    assert audit.flagged is False
+
+
 def test_audit_falls_back_to_hourly_readings(tmp_path):
     day = datetime.date(2027, 1, 5)
     invoice = _invoice_row("A1", day, day + datetime.timedelta(days=1), 0.96)
@@ -214,6 +238,7 @@ def test_audit_as_dict_is_machine_readable(tmp_path):
     assert payload["deviation_pct"] == 10.0
     assert payload["estimated"] is False
     assert payload["complete"] is True
+    assert payload["deviation_lower_bound"] is False
     assert payload["flagged"] is True
 
 
@@ -234,6 +259,24 @@ def _populate(tmp_path):
 
 def _use_archive(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.config, "db_path", lambda: tmp_path / "cyii.db")
+
+
+def test_cli_audit_marks_a_lower_bound_with_the_ge_sign(monkeypatch, tmp_path, capsys):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_invoices(
+        conn, [_invoice_row("A1", start, start + datetime.timedelta(days=9), 1.0)]
+    )
+    upsert_readings(conn, CONTRACT, _days(start, 5, 0.3), "day")
+    conn.close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["audit"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert "≥ +50,0 %" in lines[1]
+    assert lines[2] == "1 factura, 1 con desviación > 5,0 %"
 
 
 def test_cli_audit_prints_the_table(monkeypatch, tmp_path, capsys):
@@ -352,7 +395,11 @@ def test_audit_reads_the_synthetic_portal_fixtures(tmp_path):
         sum(reading.m3 for reading in readings)
     )
     assert january.complete is False
-    assert january.deviation_pct is None
+    assert january.deviation_lower_bound is True
+    assert january.deviation_pct == pytest.approx(
+        (january.measured_m3 - 8.0) / 8.0 * 100.0
+    )
+    assert january.flagged is True
     assert audits["270000000002"].estimated is True
     assert audits["270000000003"].estimated is False
 

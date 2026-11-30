@@ -229,11 +229,12 @@ def _es(value: float, digits: int = 2) -> str:
     return _decimal(value, digits).replace(".", ",")
 
 
-def _deviation(value: Optional[float]) -> str:
+def _deviation(value: Optional[float], lower_bound: bool = False) -> str:
     if value is None:
         return "s/d"
     sign = "+" if value > 0 else ""
-    return sign + _es(value, 1) + " %"
+    text = sign + _es(value, 1) + " %"
+    return "≥ " + text if lower_bound else text
 
 
 def _audit_line(audit: reports.InvoiceAudit) -> str:
@@ -246,14 +247,16 @@ def _audit_line(audit: reports.InvoiceAudit) -> str:
         period,
         _es(audit.billed_m3),
         measured,
-        _deviation(audit.deviation_pct),
+        _deviation(audit.deviation_pct, audit.deviation_lower_bound),
         "sí" if audit.estimated else "no",
     )
 
 
 def _audit_summary(audits: List[reports.InvoiceAudit]) -> str:
     flagged = sum(1 for audit in audits if audit.flagged)
-    incomplete = sum(1 for audit in audits if not audit.complete)
+    incomplete = sum(
+        1 for audit in audits if not audit.complete and not audit.flagged
+    )
     total = len(audits)
     line = "%d %s, %d con desviación > %s %%" % (
         total,

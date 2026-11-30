@@ -45,6 +45,7 @@ class InvoiceAudit:
     estimated: bool
     days_measured: int
     days_expected: int
+    deviation_lower_bound: bool = False
 
     @property
     def complete(self) -> bool:
@@ -68,6 +69,7 @@ class InvoiceAudit:
             "billed_m3": round(self.billed_m3, 3),
             "measured_m3": round(self.measured_m3, 3),
             "deviation_pct": _round(self.deviation_pct),
+            "deviation_lower_bound": self.deviation_lower_bound,
             "estimated": self.estimated,
             "days_measured": self.days_measured,
             "days_expected": self.days_expected,
@@ -98,9 +100,15 @@ def _measured_m3(conn, contract_id, start, end):
 def audit_invoices(conn, contract_id: Optional[str] = None) -> List[InvoiceAudit]:
     """Compare every stored invoice with the consumption archived in its period.
 
-    The deviation is only reported when the archive covers the whole period:
-    half a period of readings would look like a billing error. Invoices
-    without a period or a billed volume cannot be audited and are skipped.
+    Invoices without a period or a billed volume cannot be audited and are
+    skipped.
+
+    A complete period is compared both ways. With days missing the sum can
+    only grow, so the one direction that stays provable is over-billing: the
+    reading already measured exceeds what was billed, and the missing days
+    could only add to it. That deviation is reported as a lower bound; an
+    apparent under-billing with gaps is never flagged, because the missing
+    days may well explain it.
     """
     query = _INVOICE_QUERY
     params = []
@@ -125,8 +133,14 @@ def audit_invoices(conn, contract_id: Optional[str] = None) -> List[InvoiceAudit
         )
         complete = days_measured >= days_expected
         deviation = None
-        if complete and billed > 0:
-            deviation = (measured - billed) / billed * 100.0
+        lower_bound = False
+        if billed > 0:
+            raw = (measured - billed) / billed * 100.0
+            if complete:
+                deviation = raw
+            elif round(raw, 1) > DEVIATION_TOLERANCE_PCT:
+                deviation = raw
+                lower_bound = True
 
         audits.append(
             InvoiceAudit(
@@ -140,6 +154,7 @@ def audit_invoices(conn, contract_id: Optional[str] = None) -> List[InvoiceAudit
                 estimated=bool(row["estimated_read"]),
                 days_measured=days_measured,
                 days_expected=days_expected,
+                deviation_lower_bound=lower_bound,
             )
         )
     return audits

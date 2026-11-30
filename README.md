@@ -117,6 +117,12 @@ periodo                  m³ facturados  m³ medidos  desviación  estimada
 periodo completo no se inventa una desviación. Las lecturas estimadas se marcan
 siempre.
 
+Hay días que el portal no sirve (el contador no comunicó) y el CLI no los
+rellena con estimaciones. En ese caso solo se marca lo que sigue siendo
+demostrable: **sobreconsumo facturado**, porque lo ya medido supera lo facturado
+y los días que faltan solo pueden subir la cifra. Esa desviación aparece con
+`≥` (`≥ +41,2 %`). Un defecto de facturación con huecos no se marca nunca.
+
 Fugas: el mínimo horario entre las 02:00 y las 05:00 de cada día. Si no baja de
 0,005 m³ durante 7 días seguidos, hay agua corriendo con nadie usándola:
 
