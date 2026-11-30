@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 INTERNAL = "internal"
 NO_DATA = "no_data"
@@ -55,6 +55,14 @@ UNSET = object()
 def type_for_exit(exit_code: int) -> str:
     """Name the error type that belongs to an exit code."""
     return EXIT_CODES.get(exit_code, INTERNAL)
+
+
+def error_types() -> List[Dict[str, Any]]:
+    """List the taxonomy, in a stable order, for agents that need the map."""
+    return [
+        {"type": name, "retryable": retryable, "human_fix": human_fix}
+        for name, (retryable, human_fix) in DEFAULTS.items()
+    ]
 
 
 def success(data: Any) -> Dict[str, Any]:

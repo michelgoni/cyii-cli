@@ -609,6 +609,88 @@ def cmd_contract_alias(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+INSTRUCT_FLOWS = [
+    "auth set: una persona captura la cookie del navegador; es el único paso que no puede hacer un agente",
+    "sync: archiva contratos, consumo y facturas; necesita la cookie y red",
+    "audit: compara cada factura con el consumo medido; funciona sin red",
+    "leaks: busca consumo nocturno continuo; funciona sin red",
+]
+
+INSTRUCT_RULES = [
+    "El CLI es de solo lectura contra el portal: no paga, no tramita y no comunica lecturas.",
+    "Nunca imprimas una cookie ni la pegues en el chat: auth set la lee de stdin.",
+    "Con exit 3 el type es session_expired: pide a la persona una cookie nueva, no reintentes.",
+    "Con retryable true, espera 30 s y reintenta una vez.",
+    "Sin archivo, el type es no_data: ejecuta cyii sync primero.",
+]
+
+
+def _subparsers(parser: argparse.ArgumentParser):
+    """The subparsers action of a parser, if it has one."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return action
+    return None
+
+
+def _options(parser: argparse.ArgumentParser) -> List[dict]:
+    """Machine-readable options of one command, without the shared --json."""
+    options = []
+    for action in parser._actions:
+        if action.dest in ("help", "version", "as_json") or not action.option_strings:
+            continue
+        options.append({"flag": action.option_strings[0], "takes_value": action.nargs != 0})
+    return options
+
+
+def _positionals(parser: argparse.ArgumentParser) -> List[dict]:
+    return [
+        {
+            "name": action.dest,
+            "optional": action.nargs in ("*", "?", argparse.REMAINDER),
+        }
+        for action in parser._actions
+        if not action.option_strings and action.dest != "help"
+    ]
+
+
+def _walk_commands(parser: argparse.ArgumentParser, prefix: Tuple[str, ...] = ()) -> List[dict]:
+    """Walk build_parser() and describe every runnable command."""
+    subparsers = _subparsers(parser)
+    if subparsers is None:
+        return []
+    entries = []
+    for name, subparser in subparsers.choices.items():
+        path = prefix + (name,)
+        if subparser.get_default("func") is None:
+            entries.extend(_walk_commands(subparser, path))
+            continue
+        entries.append(
+            {
+                "name": " ".join(path),
+                "description": subparser.description or "",
+                "options": _options(subparser),
+                "positionals": _positionals(subparser),
+            }
+        )
+    return entries
+
+
+def cmd_instruct(args: argparse.Namespace) -> int:
+    """Publish the CLI map. Static: no session, no archive and no network."""
+    del args
+    _emit_success(
+        {
+            "commands": _walk_commands(build_parser()),
+            "error_types": contract.error_types(),
+            "flows": INSTRUCT_FLOWS,
+            "rules": INSTRUCT_RULES,
+        },
+        always=True,
+    )
+    return EXIT_OK
+
+
 def cmd_guide(args: argparse.Namespace) -> int:
     if args.as_json:
         _emit_success({"guide": GUIDE_TEXT})
@@ -789,6 +871,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--clear", action="store_true", help="borra el nombre guardado"
     )
     alias_parser.set_defaults(func=cmd_contract_alias)
+
+    instruct_parser = commands.add_parser(
+        "instruct",
+        parents=[common],
+        help="publica el mapa del CLI para agentes (JSON)",
+        description=(
+            "Publica en JSON lo que un agente necesita para usar el CLI: comandos y "
+            "opciones, tipos de error, el flujo y las reglas. Es estático: no toca la "
+            "sesión ni la base de datos."
+        ),
+    )
+    instruct_parser.set_defaults(func=cmd_instruct)
 
     guide_parser = commands.add_parser(
         "guide",
