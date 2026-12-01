@@ -80,9 +80,11 @@ abre la zona privada, no escribe nada y sale con código 3. La segunda responde
 La sesión se guarda en `~/Library/Application Support/cyii/session.json` con
 permisos `0600` (en Linux, `~/.config/cyii/`).
 
-**La sesión caduca.** Medido en un Mac real: una cookie capturada por la tarde ya
-no abría la zona privada al día siguiente. Captura una nueva antes de cada
-`sync`; `auth status` te dice si la que tienes sigue viva.
+**La sesión caduca por inactividad, no por reloj.** Medido en un Mac real: unos
+70 minutos sin usar la sesión y la cookie deja de abrir la zona privada, aunque
+la hayas capturado un rato antes. `auth status` te dice si la que tienes sigue
+viva. Con el keepalive instalado (más abajo) la sesión se mantiene mientras el
+Mac esté despierto; sin él, captura una nueva antes de cada `sync`.
 
 ## Comandos
 
@@ -276,9 +278,12 @@ es el paso de arriba.
 
 La cookie no caduca por reloj: caduca por **inactividad**. Medido en un Mac
 real, tras unos 70 minutos sin usar la sesión ya no abre la zona privada.
+
 `launchd/local.cyii.keepalive.plist` lanza `cyii auth status --quiet` cada 10
-minutos para que ese contador no llegue a cero: capturas la cookie una vez y la
-sesión se mantiene mientras el Mac esté despierto.
+minutos para que ese contador no llegue a cero. Medido el 2026-12-01: 30 pings
+en 5 horas, todos con código 0, y la sesión seguía viva al final, mientras la
+misma cookie sin tocarla moría en ~70 minutos. Queda demostrado que es un
+timeout por inactividad y que un ping lo resetea.
 
 ```bash
 BIN="$(command -v cyii)"
@@ -297,6 +302,16 @@ rm ~/Library/LaunchAgents/local.cyii.keepalive.plist
 launchd no corre con el Mac dormido: si lo dejas cerrado más de una hora, la
 sesión caduca igual y toca capturar otra cookie. Los fallos quedan en
 `~/cyii-data/keepalive.err`.
+
+Tres límites que conviene tener claros:
+
+- son 144 peticiones al día al portal: modestas, pero constantes. El ritmo sigue
+  muy por debajo del límite del portal;
+- el binario que ejecuta launchd es una **foto** del instalado con `pipx`: si
+  cambias el código, `pipx reinstall cyii-cli` para actualizarlo;
+- esto es un paliativo, no la solución. La solución de verdad sería
+  **"Recordarme"** en el login del portal, que sobreviviría incluso a la noche;
+  está pendiente de probar.
 
 ## Desinstalar y borrar los datos
 

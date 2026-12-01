@@ -70,7 +70,10 @@ La cookie, en cuatro pasos (una vez, en el navegador)
 
   auth set valida la cookie contra el portal antes de guardarla: si no abre la
   zona privada, no escribe nada y sale con 3. La sesión caduca por inactividad,
-  así que captura una nueva cuando auth status diga que ya no vale.
+  no por reloj: unos 70 minutos sin usarla y deja de valer. Con el keepalive de
+  launchd (un ping cada 10 min) se mantiene mientras el Mac esté despierto; tras
+  dormir más de una hora hay que capturar otra. La solución de verdad sería
+  "Recordarme" en el login, que está pendiente de probar.
 
 El flujo normal
   cyii sync      archiva lo nuevo: contratos, consumo y facturas
