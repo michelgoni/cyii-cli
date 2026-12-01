@@ -525,12 +525,16 @@ El contrato le dice al agente **qué** puede hacer; todavía no sabe que existe.
 
 **Hecho cuando:** OpenCode lista la skill, el test de consistencia pasa, el README y `guide` la mencionan, el suite está en verde y un solo commit.
 
-## Fase 4 — no comprometida (cookie persistente y MCP)
+## Fase 4 — no comprometida (MCP), con la autenticación ya cerrada
 
-No se empieza sin decisión de Michel. Tres candidatos, en este orden:
+**"Recordarme" no existe**, comprobado el 2026-12-01 con dos pruebas independientes: la página de login servida sin sesión (181 KB, `GET /` con la UA de Chrome) no trae ni un solo `<input type="checkbox">` ni las cadenas `remember`, `recordar` o `mantener`, y la pantalla de acceso del portal lo confirma: perfil, NIF, contraseña y Entrar, nada más.
 
-- **"Recordarme" en el login.** Es la solución de verdad: una cookie persistente sobreviviría a la noche y al Mac dormido, que es justo lo que el keepalive no arregla. No exige código nuevo del CLI, solo medir si el portal la emite y cuánto dura. Va primero porque es lo único que quita el paso humano de `sync`.
-- **¿Emite el portal algo refrescable?** Si existe un token que renueve sin captcha, desaparece la fricción entera. Evidencia parcial (2026-12-01): el keepalive demuestra que la caducidad es por inactividad y que un ping la resetea, pero eso **no** es un token: depende de que el Mac esté despierto y de una petición cada 10 minutos. Exige sesión real.
+Tampoco hay token que refrescar: la sesión es la cookie de Liferay y el login exige reCAPTCHA Enterprise, así que no se renueva sin navegador. El keepalive **no** es un token: resetea el contador de inactividad y depende de que el Mac esté despierto.
+
+Consecuencia: **el paso humano es irreducible**. El techo del producto es "mientras el Mac esté despierto"; tras dormir más de una hora hay que capturar otra cookie, y ningún adaptador cambia eso.
+
+Queda un solo candidato, y no toca la autenticación:
+
 - **`cyii-cli[mcp]`** como extra opcional del mismo paquete, con cinco tools (`status`, `sync` acotado, `audit`, `leaks`, `contracts`) y `cyii/mcp.py` con la stdlib (JSON-RPC 2.0 sobre stdio, sin SDK). Solo aporta descubrimiento y alcance: la capacidad ya está en el CLI. Al planificarlo hay que decidir si el extra rompe la promesa de cero dependencias —no lo hace, pero se documenta—.
 
 ---
@@ -560,6 +564,8 @@ No se empieza sin decisión de Michel. Tres candidatos, en este orden:
 | 16 — `SKILL.md` y descubrimiento | `6b5231c` | hecho · skill visible en OpenCode |
 
 Notas de ejecución:
+
+- Cerrado el frente "Recordarme" (2026-12-01): la página de login servida sin sesión (181 KB) no tiene ni un checkbox ni las cadenas `remember`/`recordar`/`mantener`, y la pantalla de acceso muestra solo perfil, NIF, contraseña y Entrar. Como la sesión es una cookie de Liferay y el login exige reCAPTCHA, no hay nada que refrescar. El keepalive es el techo del producto, no un puente hacia otra cosa; el README y `cyii guide` dejan de prometer "Recordarme".
 
 - Operativo (2026-12-01): los LaunchAgents ejecutan el binario instalado con `pipx`, no el checkout, porque TCC no deja que launchd lea `~/Documents`. Eso convierte el binario en una **foto**: hay que `pipx reinstall cyii-cli` tras cada cambio que deba llegar al job. Ya mordió una vez —pipx servía `0.1.0` con el repo en `0.2.0`—; reinstalado a `0.2.0` y anotado en el README.
 
@@ -625,7 +631,7 @@ Notas de ejecución:
 | Riesgo | Mitigación |
 |---|---|
 | La sesión caduca y el `sync` falla a diario | **Medido:** caduca por inactividad (~70 min), no por reloj. El keepalive (`local.cyii.keepalive`, un ping cada 10 min) la mantiene con el Mac despierto; sin él, `sync` manual tras el login |
-| El Mac está dormido más de una hora | `launchd` no corre dormido, así que la sesión caduca igual. Paliativo: volver a capturar la cookie. Solución pendiente: probar "Recordarme" en el login (Fase 4) |
+| El Mac está dormido más de una hora | **Sin solución:** el portal no ofrece "Recordarme" (comprobado 2026-12-01) y la cookie no se renueva sin navegador. `launchd` no corre dormido, así que toca volver a capturarla |
 | El portal cambia el HTML | Código 4 explícito + fixtures que fallan en local |
 | Cortes de conexión intermitentes | Reintento único con backoff, ya previsto en `http.py` |
 | Liferay rota el `p_auth` entre páginas | Extraerlo de la página que se va a usar, nunca cachearlo |

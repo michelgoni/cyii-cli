@@ -309,9 +309,10 @@ Tres límites que conviene tener claros:
   muy por debajo del límite del portal;
 - el binario que ejecuta launchd es una **foto** del instalado con `pipx`: si
   cambias el código, `pipx reinstall cyii-cli` para actualizarlo;
-- esto es un paliativo, no la solución. La solución de verdad sería
-  **"Recordarme"** en el login del portal, que sobreviviría incluso a la noche;
-  está pendiente de probar.
+- esto es el techo, no un puente: el portal **no ofrece "Recordarme"**
+  (comprobado: el login no tiene ni una casilla ni un parámetro de sesión
+  persistente) y la cookie no se puede renovar sin navegador. Tras dormir más de
+  una hora, toca capturar otra.
 
 ## Desinstalar y borrar los datos
 
