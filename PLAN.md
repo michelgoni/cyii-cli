@@ -525,11 +525,12 @@ El contrato le dice al agente **qué** puede hacer; todavía no sabe que existe.
 
 **Hecho cuando:** OpenCode lista la skill, el test de consistencia pasa, el README y `guide` la mencionan, el suite está en verde y un solo commit.
 
-## Fase 4 — no comprometida (MCP y cookie refrescable)
+## Fase 4 — no comprometida (cookie persistente y MCP)
 
-No se empieza sin decisión de Michel. Dos candidatos, en este orden:
+No se empieza sin decisión de Michel. Tres candidatos, en este orden:
 
-- **¿Emite el portal algo refrescable?** Si existe un token que renueve sin captcha, `sync` deja de necesitar humano y desaparece la mitad de la fricción. Exige sesión real, así que no se puede investigar sin Michel. Vale más que diez adaptadores MCP, y por eso va antes que ellos.
+- **"Recordarme" en el login.** Es la solución de verdad: una cookie persistente sobreviviría a la noche y al Mac dormido, que es justo lo que el keepalive no arregla. No exige código nuevo del CLI, solo medir si el portal la emite y cuánto dura. Va primero porque es lo único que quita el paso humano de `sync`.
+- **¿Emite el portal algo refrescable?** Si existe un token que renueve sin captcha, desaparece la fricción entera. Evidencia parcial (2026-12-01): el keepalive demuestra que la caducidad es por inactividad y que un ping la resetea, pero eso **no** es un token: depende de que el Mac esté despierto y de una petición cada 10 minutos. Exige sesión real.
 - **`cyii-cli[mcp]`** como extra opcional del mismo paquete, con cinco tools (`status`, `sync` acotado, `audit`, `leaks`, `contracts`) y `cyii/mcp.py` con la stdlib (JSON-RPC 2.0 sobre stdio, sin SDK). Solo aporta descubrimiento y alcance: la capacidad ya está en el CLI. Al planificarlo hay que decidir si el extra rompe la promesa de cero dependencias —no lo hace, pero se documenta—.
 
 ---
@@ -559,6 +560,8 @@ No se empieza sin decisión de Michel. Dos candidatos, en este orden:
 | 16 — `SKILL.md` y descubrimiento | `6b5231c` | hecho · skill visible en OpenCode |
 
 Notas de ejecución:
+
+- Operativo (2026-12-01): los LaunchAgents ejecutan el binario instalado con `pipx`, no el checkout, porque TCC no deja que launchd lea `~/Documents`. Eso convierte el binario en una **foto**: hay que `pipx reinstall cyii-cli` tras cada cambio que deba llegar al job. Ya mordió una vez —pipx servía `0.1.0` con el repo en `0.2.0`—; reinstalado a `0.2.0` y anotado en el README.
 
 - Decisiones de la Tarea 16 (`SKILL.md`): el archivo canónico vive en la raíz del repo y `.agents/skills/cyii/SKILL.md` es un **symlink relativo** a él, porque OpenCode descubre proyectos por `.agents/skills/<nombre>/SKILL.md` y un `SKILL.md` suelto en la raíz no se autodescubre. Comprobado en la sesión: el skill `cyii` aparece en la lista de skills disponibles. El test de consistencia recorre `build_parser()` por su cuenta y exige que todo `cyii <comando>` mencionado exista; otro test comprueba que el symlink resuelve al archivo canónico. El frontmatter se parsea a mano (líneas `clave: valor`), sin PyYAML, para no romper la promesa de cero dependencias.
 
@@ -621,12 +624,12 @@ Notas de ejecución:
 
 | Riesgo | Mitigación |
 |---|---|
-| La sesión caduca y el `sync` falla a diario | Medir vida real en la Tarea 2; si es corta, `sync` manual tras login, no programación ciega |
-| El Mac está dormido a las 9:17 | `launchd` lo lanza al despertar; si eso no basta, se cambia la hora o se lanza a mano |
+| La sesión caduca y el `sync` falla a diario | **Medido:** caduca por inactividad (~70 min), no por reloj. El keepalive (`local.cyii.keepalive`, un ping cada 10 min) la mantiene con el Mac despierto; sin él, `sync` manual tras el login |
+| El Mac está dormido más de una hora | `launchd` no corre dormido, así que la sesión caduca igual. Paliativo: volver a capturar la cookie. Solución pendiente: probar "Recordarme" en el login (Fase 4) |
 | El portal cambia el HTML | Código 4 explícito + fixtures que fallan en local |
 | Cortes de conexión intermitentes | Reintento único con backoff, ya previsto en `http.py` |
 | Liferay rota el `p_auth` entre páginas | Extraerlo de la página que se va a usar, nunca cachearlo |
-| El repo vive en `~/Documents`, protegido por TCC | `launchd` puede no poder leer ni ejecutar nada de ahí. Si pasa, dos salidas: conceder Acceso total al disco a Python, o dejar el `sync` manual y no programar |
+| El repo vive en `~/Documents`, protegido por TCC | **Pasó** (2026-12-01): launchd no puede leer `~/Documents` y el job moría con "Operation not permitted". Los dos plists apuntan a `__CYII_BIN__`, el binario instalado con pipx, fuera de las carpetas protegidas |
 | Cambio de tarifa en 2027 | Tabla en JSON con año en el nombre; no incrustar números en el código |
 | Si el portal cambia, rompe a usuarios ajenos | Código 4 con mensaje claro y README con instrucciones de re-captura; asumir que habrá issues |
 
