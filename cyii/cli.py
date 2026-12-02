@@ -73,7 +73,8 @@ La cookie, en cuatro pasos (una vez, en el navegador)
   no por reloj: unos 70 minutos sin usarla y deja de valer. Con el keepalive de
   launchd (un ping cada 10 min) se mantiene mientras el Mac esté despierto; tras
   dormir más de una hora hay que capturar otra. El portal no ofrece "Recordarme"
-  ni un token que refresque la sesión, así que no hay atajo.
+  ni un token que refresque la sesión, así que no hay atajo; eso sí, el job no
+  hay que recargarlo: se recupera solo en cuanto captures una cookie nueva.
 
 El flujo normal
   cyii sync      archiva lo nuevo: contratos, consumo y facturas

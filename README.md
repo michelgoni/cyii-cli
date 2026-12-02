@@ -309,6 +309,11 @@ Tres límites que conviene tener claros:
   muy por debajo del límite del portal;
 - el binario que ejecuta launchd es una **foto** del instalado con `pipx`: si
   cambias el código, `pipx reinstall cyii-cli` para actualizarlo;
+- si la sesión muere (por ejemplo tras dormir el Mac más de una hora), el job
+  **sigue ejecutándose y fallando con código 3** cada 10 minutos: no puede
+  recuperarla, solo evitar que caduque. Se arregla solo en cuanto capturas una
+  cookie nueva, sin recargar el LaunchAgent; hasta entonces, esos pings son
+  tráfico inútil al portal;
 - esto es el techo, no un puente: el portal **no ofrece "Recordarme"**
   (comprobado: el login no tiene ni una casilla ni un parámetro de sesión
   persistente) y la cookie no se puede renovar sin navegador. Tras dormir más de
