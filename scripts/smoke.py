@@ -99,6 +99,17 @@ def check_missing_archive(report, root):
             % (completed.returncode, error_type(payload), completed.stderr),
         )
 
+    empty = root / "empty"
+    data = empty / "cyii-data"
+    data.mkdir(parents=True)
+    connect(data / "cyii.db").close()
+    completed, payload = run(["leaks", "--json"], empty)
+    report.check(
+        "leaks con archivo vacío -> no_data, no [] como si estuviera limpio",
+        completed.returncode == 1 and error_type(payload) == "no_data",
+        "exit=%s type=%s" % (completed.returncode, error_type(payload)),
+    )
+
 
 def check_corrupt_archive(report, root):
     print("2. base corrupta (type internal, sin traza y sin volcar el fichero)")

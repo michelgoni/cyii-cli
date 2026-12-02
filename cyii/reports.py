@@ -249,6 +249,18 @@ def _longest_data_run(minimums) -> int:
     return best
 
 
+def archived_contracts(conn) -> List[str]:
+    """Every contract id the archive knows about, from contracts or readings."""
+    return [
+        row[0]
+        for row in conn.execute(
+            "SELECT id FROM contracts"
+            " UNION SELECT DISTINCT contract_id FROM readings"
+            " ORDER BY 1"
+        )
+    ]
+
+
 def detect_leaks(
     conn,
     days: int = DEFAULT_LEAK_DAYS,
@@ -274,14 +286,7 @@ def detect_leaks(
     end = today or datetime.date.today()
     start = end - datetime.timedelta(days=days - 1)
 
-    candidates = [
-        row[0]
-        for row in conn.execute(
-            "SELECT id FROM contracts"
-            " UNION SELECT DISTINCT contract_id FROM readings"
-            " ORDER BY 1"
-        )
-    ]
+    candidates = archived_contracts(conn)
     if contract_id is not None:
         candidates = [item for item in candidates if str(item) == str(contract_id)]
 

@@ -510,6 +510,12 @@ def cmd_leaks(args: argparse.Namespace) -> int:
         return EXIT_ERROR
 
     try:
+        if not reports.archived_contracts(conn):
+            _error(
+                "no hay contratos archivados; ejecuta cyii sync primero",
+                contract.NO_DATA,
+            )
+            return EXIT_ERROR
         leaks = reports.detect_leaks(conn, days=args.days)
         aliases = store.alias_map(conn)
     except sqlite3.Error as exc:

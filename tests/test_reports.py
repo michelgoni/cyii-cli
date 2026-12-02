@@ -621,13 +621,27 @@ def test_cli_leaks_prints_json(monkeypatch, tmp_path, capsys):
 
 
 def test_cli_leaks_prints_an_empty_list_when_clean(monkeypatch, tmp_path, capsys):
-    _open(tmp_path).close()
+    start = datetime.date.today() - datetime.timedelta(days=6)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _nights(start, 7, 0.0), "hour")
+    conn.close()
     _use_archive(monkeypatch, tmp_path)
 
     code = cli.main(["leaks"])
 
     assert code == 0
     assert json.loads(capsys.readouterr().out)["data"] == []
+
+
+def test_cli_leaks_with_an_empty_archive_is_not_clean(monkeypatch, tmp_path, capsys):
+    _open(tmp_path).close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["leaks", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert payload["error"]["type"] == "no_data"
 
 
 def test_cli_leaks_says_when_there_is_not_enough_data(monkeypatch, tmp_path, capsys):
