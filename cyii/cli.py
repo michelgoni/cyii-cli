@@ -627,6 +627,8 @@ INSTRUCT_RULES = [
     "Con exit 3 el type es session_expired: pide a la persona una cookie nueva, no reintentes.",
     "Con retryable true, espera 30 s y reintenta una vez.",
     "Sin archivo, el type es no_data: ejecuta cyii sync primero.",
+    "ok true significa que el comando corrió, no que los datos estén completos: mira complete, days_measured e insufficient.",
+    "Los JSON de audit y leaks llevan el número de contrato: no los reproduzcas en el chat.",
 ]
 
 

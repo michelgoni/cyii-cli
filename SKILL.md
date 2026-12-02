@@ -38,6 +38,17 @@ terminal.
 
 Con exit 3 (`type: session_expired`) no reintentes: pide una cookie nueva.
 
+## Leer el JSON
+
+`ok: true` significa que **el comando corrió**, no que los datos estén bien. Un
+`audit` en verde puede traer 28 de 30 facturas con `days_measured: 0`: eso es
+`complete: false`, no una factura verificada. Lo mismo con el `insufficient` de
+`leaks`.
+
+Los JSON de `audit` y `leaks` contienen el **número de contrato**. Resume, no
+reproduzcas la salida cruda en el chat: el número identifica el suministro de la
+persona.
+
 ## Flujo
 
 1. `cyii sync` — archiva lo nuevo. Necesita cookie y red.
