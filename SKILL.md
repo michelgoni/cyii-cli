@@ -15,6 +15,9 @@ Ejecuta `cyii instruct --json`. Ahí está el mapa completo —comandos, opcione
 tipos de error, el flujo y las reglas— generado desde el propio parser. No
 memorices comandos de esta página.
 
+Pasa `--json` en **cada** comando: es el contrato estable (un único objeto en
+stdout, con `ok` y `data` o `error`). La tabla en texto puede cambiar; el JSON no.
+
 ## Cuándo usarlo
 
 - El usuario pregunta por su consumo de agua, sus facturas o sus lecturas.
