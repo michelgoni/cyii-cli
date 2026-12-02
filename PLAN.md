@@ -561,9 +561,11 @@ Queda un solo candidato, y no toca la autenticación:
 | 13 — Documentación en el terminal (fase 2) | `feat(cli): document the CLI from the terminal` | hecho |
 | 14 — Contrato JSON uniforme | `bcefb40` | hecho |
 | 15 — `cyii instruct --json` | `d201e87` | hecho |
-| 16 — `SKILL.md` y descubrimiento | `6b5231c` | hecho · skill visible en OpenCode |
+| 16 — `SKILL.md` y descubrimiento | `6b5231c` | hecho · skill visible y **usada en sesión limpia** |
 
 Notas de ejecución:
+
+- Verificado el camino agente en **sesión limpia** (2026-12-02): sin nombrar el CLI en el prompt, una sesión nueva encontró la skill y ejecutó `sync --days 2` (1 contrato, 0 lecturas nuevas —el archivo ya estaba al día—) y `audit` (30 facturas, 1 marcada), coincidiendo con la ejecución de control. No hizo falta explicarle nada: `SKILL.md` e `instruct` bastaron. Observación: el agente usó la salida **humana**, no `--json`, así que el contrato de máquina sigue verificado por tests y por ejecuciones dirigidas, pero no por uso espontáneo.
 
 - Cerrado el frente "Recordarme" (2026-12-01): la página de login servida sin sesión (181 KB) no tiene ni un checkbox ni las cadenas `remember`/`recordar`/`mantener`, y la pantalla de acceso muestra solo perfil, NIF, contraseña y Entrar. Como la sesión es una cookie de Liferay y el login exige reCAPTCHA, no hay nada que refrescar. El keepalive es el techo del producto, no un puente hacia otra cosa; el README y `cyii guide` dejan de prometer "Recordarme".
 
