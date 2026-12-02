@@ -625,6 +625,7 @@ Notas de ejecución:
 - Repetir `cyii sync` inmediatamente: **cero** filas nuevas.
 - `cyii audit` y `cyii leaks` sobre datos reales sin excepciones.
 - `pip install -e .` en un venv limpio instala y `cyii --version` responde, sin bajar ni una dependencia.
+- `python3 scripts/smoke.py` en verde: archivo inexistente, base corrupta y alias de ida y vuelta.
 - `git check-ignore -v fixtures-local/` confirma que las capturas reales no se publican, y la auditoría de datos personales sale limpia.
 - Ningún log, fixture ni commit contiene cookies, contraseñas ni datos personales.
 

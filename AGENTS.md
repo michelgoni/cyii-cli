@@ -9,6 +9,7 @@ Read-only `cyii` CLI that archives Canal de Isabel II water consumption, meter r
 .venv/bin/python -m pytest tests/test_consumption.py -q # one file
 .venv/bin/python -m pytest -q -m live                  # needs network and, sometimes, a portal session
 bin/cyii --help                                        # run from checkout, no install
+python3 scripts/smoke.py                               # offline smoke: states a real user can hit
 ```
 
 Runtime is stdlib-only; `.venv` only needs `pytest`.
