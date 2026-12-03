@@ -56,30 +56,49 @@ def test_cli_version_prints_the_package_version(capsys):
 
 
 def _ci_matrix(text):
-    """The (os, python) pairs the workflow actually runs.
+    """The matrix include entries, as dicts, instead of loose substrings.
 
-    Read from the matrix include list, not from loose substrings: a leg that
-    never gets a runner is not coverage, and only the pairs tell you that.
+    A leg that never gets a runner is not coverage, and only the entries show
+    that, so the test reads the real list and pins what each one runs.
     """
-    pairs = set(
-        re.findall(
-            r"- os: (\S+)\s*\n\s*python-version: \"([^\"]+)\"", text
-        )
-    )
-    assert pairs, "no matrix include entries found in the workflow"
-    return pairs
+    section = text.split("matrix:", 1)[1].split("steps:", 1)[0]
+    entries = []
+    current = None
+    for raw in section.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("- "):
+            current = {}
+            entries.append(current)
+            line = line[2:]
+        if current is None or ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        current[key.strip()] = value.strip().strip('"')
+    assert entries, "no matrix include entries found in the workflow"
+    return entries
 
 
-def test_ci_runs_the_offline_suite_on_the_supported_matrix():
+def test_ci_gates_pushes_on_linux_and_runs_macos_on_demand():
     text = WORKFLOW.read_text(encoding="utf-8")
+    entries = _ci_matrix(text)
 
-    # Python 3.9 is covered on Ubuntu; the macOS arm64 3.9 leg was cancelled
-    # without ever acquiring a runner, so it was removed instead of pretending.
-    assert _ci_matrix(text) == {
+    pairs = {(entry["os"], entry["python-version"]) for entry in entries}
+    assert pairs == {
         ("ubuntu-22.04", "3.9"),
         ("ubuntu-latest", "3.12"),
         ("macos-latest", "3.12"),
     }
+
+    macos = [entry for entry in entries if entry["os"].startswith("macos")]
+    assert len(macos) == 1
+    # GitHub's macOS pool cancelled these jobs without ever assigning a
+    # runner: fifteen minutes, twice in a row, no log. macOS is on demand.
+    assert macos[0].get("manual") == "true"
+    assert "matrix.manual != true" in text
+    assert "github.event_name == 'workflow_dispatch'" in text
+
     assert "python -m pip install pytest" in text
     assert "python -m pytest -q" in text
     assert "secrets." not in text

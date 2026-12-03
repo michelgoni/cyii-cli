@@ -8,6 +8,10 @@ on:
 jobs:
   tests:
     name: ${{ matrix.os }} / python ${{ matrix.python-version }}
+    # GitHub's macOS pool cancels these jobs without ever assigning a runner
+    # (fifteen minutes, no log), so macOS does not gate every push: it runs on
+    # demand. Linux, which starts in seconds, is the gate.
+    if: matrix.manual != true || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -18,12 +22,12 @@ jobs:
             python-version: "3.9"
           - os: ubuntu-latest
             python-version: "3.12"
-          # The macOS arm64 3.9 leg was cancelled without ever acquiring a
-          # runner, run after run. Python 3.9 is already covered on
-          # ubuntu-22.04 and the macOS code paths do not depend on the
-          # interpreter version, so macOS keeps one leg instead of two.
+          # Python 3.9 stays on ubuntu-22.04: the macOS 3.9 leg was cancelled
+          # without a runner every time, and macOS does not depend on the
+          # interpreter version. This leg only runs on workflow_dispatch.
           - os: macos-latest
             python-version: "3.12"
+            manual: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

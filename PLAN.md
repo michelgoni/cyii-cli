@@ -575,7 +575,11 @@ Notas de ejecución:
   porque es la última imagen x86_64 y un pool más pequeño: cambiaba una leg
   hambrienta por otra. `macos-13` y `macos-14` ya están retirados. Un test
   parsea la matriz y fija las tres combinaciones para que no vuelvan por
-  inercia.
+  inercia. Segundo ajuste el mismo día: con la matriz ya reducida, la leg de
+  macOS 3.12 también murió sin runner tras 15 minutos, así que macOS deja de
+  bloquear los pushes y pasa a `workflow_dispatch` (`manual: true` + `if`).
+  Linux, que arranca en 20 s, es la puerta; macOS se comprueba a mano cuando
+  se quiere, y el Mac de desarrollo ejecuta la suite a diario de todas formas.
 - Judgment Day sobre `04faeca` (2026-12-03): dos jueces ciegos, cero hallazgos
   críticos y tres avisos confirmados por ambos, todos reproducidos por el
   orquestador. Corregidos en `0.2.1`: el README negaba ser de solo lectura, los
