@@ -18,8 +18,10 @@ jobs:
             python-version: "3.9"
           - os: ubuntu-latest
             python-version: "3.12"
-          - os: macos-latest
-            python-version: "3.9"
+          # The macOS arm64 3.9 leg was cancelled without ever acquiring a
+          # runner, run after run. Python 3.9 is already covered on
+          # ubuntu-22.04 and the macOS code paths do not depend on the
+          # interpreter version, so macOS keeps one leg instead of two.
           - os: macos-latest
             python-version: "3.12"
     steps:

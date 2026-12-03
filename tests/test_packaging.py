@@ -55,14 +55,31 @@ def test_cli_version_prints_the_package_version(capsys):
     assert capsys.readouterr().out.strip() == "cyii %s" % cyii.__version__
 
 
+def _ci_matrix(text):
+    """The (os, python) pairs the workflow actually runs.
+
+    Read from the matrix include list, not from loose substrings: a leg that
+    never gets a runner is not coverage, and only the pairs tell you that.
+    """
+    pairs = set(
+        re.findall(
+            r"- os: (\S+)\s*\n\s*python-version: \"([^\"]+)\"", text
+        )
+    )
+    assert pairs, "no matrix include entries found in the workflow"
+    return pairs
+
+
 def test_ci_runs_the_offline_suite_on_the_supported_matrix():
     text = WORKFLOW.read_text(encoding="utf-8")
 
-    assert "ubuntu-latest" in text
-    assert "ubuntu-22.04" in text
-    assert "macos-latest" in text
-    assert '"3.9"' in text
-    assert '"3.12"' in text
+    # Python 3.9 is covered on Ubuntu; the macOS arm64 3.9 leg was cancelled
+    # without ever acquiring a runner, so it was removed instead of pretending.
+    assert _ci_matrix(text) == {
+        ("ubuntu-22.04", "3.9"),
+        ("ubuntu-latest", "3.12"),
+        ("macos-latest", "3.12"),
+    }
     assert "python -m pip install pytest" in text
     assert "python -m pytest -q" in text
     assert "secrets." not in text

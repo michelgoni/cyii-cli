@@ -180,7 +180,7 @@ CIIICLI/
   pyproject.toml              # instalable con pipx, cero dependencias
   pytest.ini
   .gitignore
-  .github/workflows/tests.yml # CI: ubuntu + macos, python 3.9 y 3.12
+  .github/workflows/tests.yml # CI: ubuntu 3.9/3.12 + macos 3.12
   cyii/certs/sectigo_ov_r36.pem
   launchd/local.cyii.sync.plist
   bin/cyii                    # entrypoint: python3 -m cyii "$@"
@@ -426,7 +426,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 **Commit:** `chore: packaging, ci and public readme`
 
 - Comprobar que el paquete se instala sin dependencias: `.venv/bin/python -m pip install -e .` y luego `.venv/bin/cyii --version` responde.
-- `.github/workflows/tests.yml`: matriz `ubuntu-latest` y `macos-latest` por `3.9` y `3.12`, pasos `pip install pytest`, `python -m pytest -q`. Sin secretos, sin red: los tests `live` quedan fuera por `addopts`.
+- `.github/workflows/tests.yml`: matriz `ubuntu-22.04 / 3.9`, `ubuntu-latest / 3.12` y `macos-latest / 3.12`, pasos `pip install pytest`, `python -m pytest -q`. Sin secretos, sin red: los tests `live` quedan fuera por `addopts`. La cuarta combinación (macOS 3.9) se retiró el 2026-12-03: ver la nota de ejecución.
 - `README.md` público, en español, pensado para quien llega de GitHub sin contexto:
   1. qué es y qué no es (solo lectura, no paga, no tramita);
   2. requisitos: Python 3.9+, macOS o Linux;
@@ -565,6 +565,17 @@ Queda un solo candidato, y no toca la autenticación:
 
 Notas de ejecución:
 
+- La leg `macos-latest / 3.9` del CI se retira (2026-12-03). No era un fallo
+  del código: GitHub cancelaba el job sin llegar a asignarle runner
+  ("the job was not acquired by Runner of type hosted"), y el historial enseña
+  que la de 3.12 sí arranca de forma consistente. Una leg que nunca empieza no
+  aporta cobertura y solo entrena a ignorar el rojo, así que la matriz queda en
+  tres combinaciones: `ubuntu-22.04 / 3.9` (donde ya se cubre el intérprete),
+  `ubuntu-latest / 3.12` y `macos-latest / 3.12`. Se descartó `macos-15-intel`
+  porque es la última imagen x86_64 y un pool más pequeño: cambiaba una leg
+  hambrienta por otra. `macos-13` y `macos-14` ya están retirados. Un test
+  parsea la matriz y fija las tres combinaciones para que no vuelvan por
+  inercia.
 - Judgment Day sobre `04faeca` (2026-12-03): dos jueces ciegos, cero hallazgos
   críticos y tres avisos confirmados por ambos, todos reproducidos por el
   orquestador. Corregidos en `0.2.1`: el README negaba ser de solo lectura, los
