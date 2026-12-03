@@ -229,6 +229,19 @@ def test_validate_session_accepts_200_and_sends_cookies_and_user_agent():
     assert calls[0]["follow_redirects"] is False
 
 
+def test_validate_session_rejects_a_200_that_serves_the_login_page():
+    from cyii import portal
+
+    body = ("<html><form id='%s'></form></html>" % portal.LOGIN_PORTLET).encode("utf-8")
+    response = Response(status=200, url="https://example.invalid", headers={}, body=body)
+    session = auth.Session(cookies={"JSESSIONID": SECRET})
+
+    result = auth.validate_session(session, fetcher=make_fetcher(response))
+
+    assert result.status == auth.STATUS_EXPIRED
+    assert SECRET not in result.detail
+
+
 def test_validate_session_reports_expired_on_login_redirect():
     session = auth.Session(cookies={"JSESSIONID": SECRET})
 

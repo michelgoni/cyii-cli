@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from . import config
+
 SCHEMA_VERSION = 1
 
 GRANULARITIES = ("hour", "day")
@@ -85,7 +87,7 @@ def connect(path) -> sqlite3.Connection:
     The file is created with mode 0600: it holds personal consumption data.
     """
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    config.ensure_private_dir(path.parent)
 
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
@@ -179,6 +181,14 @@ def contracts_matching(conn: sqlite3.Connection, value: str) -> List[str]:
             (value, value),
         )
     ]
+
+
+def has_invoices_for(conn: sqlite3.Connection, contract_id: str) -> bool:
+    """Whether any archived invoice belongs to that contract id."""
+    row = conn.execute(
+        "SELECT 1 FROM invoices WHERE contract_id = ? LIMIT 1", (contract_id,)
+    ).fetchone()
+    return row is not None
 
 
 def set_alias(

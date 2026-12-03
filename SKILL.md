@@ -45,6 +45,15 @@ Con exit 3 (`type: session_expired`) no reintentes: pide una cookie nueva.
 `complete: false`, no una factura verificada. Lo mismo con el `insufficient` de
 `leaks`.
 
+Un archivo sin facturas no es un `audit` limpio: es `no_data` con exit 1, igual
+que `leaks` sin contratos. `leaks` emite la envoltura siempre, también al
+fallar. Y un `--contract` que no casa con nada es `usage` (2), no una lista
+vacía disfrazada de informe.
+
+`nights_with_data` cuenta las noches con lectura de la ventana, seguidas o no;
+`nights_consecutive` es la tirada seguida más larga y la que decide si se puede
+juzgar.
+
 Los JSON de `audit` y `leaks` contienen el **número de contrato**. Resume, no
 reproduzcas la salida cruda en el chat: el número identifica el suministro de la
 persona.

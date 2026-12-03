@@ -215,6 +215,10 @@ def _probe(
         )
 
     if response.status == 200:
+        if portal.is_login_page(portal.CONSUMPTION_URL, response.text):
+            return ValidationResult(
+                STATUS_EXPIRED, 200, "the portal answered with the login page"
+            )
         return ValidationResult(STATUS_VALID, 200)
 
     if 300 <= response.status < 400:

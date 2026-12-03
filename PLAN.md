@@ -565,6 +565,18 @@ Queda un solo candidato, y no toca la autenticación:
 
 Notas de ejecución:
 
+- Judgment Day sobre `04faeca` (2026-12-03): dos jueces ciegos, cero hallazgos
+  críticos y tres avisos confirmados por ambos, todos reproducidos por el
+  orquestador. Corregidos en `0.2.1`: el README negaba ser de solo lectura, los
+  errores de argparse con `--json` dejaban stdout vacío, `audit` sobre un
+  archivo sin facturas devolvía `ok: true` con lista vacía (ahora `no_data`), un
+  CSV con columna renombrada salía como `internal` en vez de 4, `auth status`
+  aceptaba un 200 con portlet de login, el `no_data` de `leaks` no forzaba el
+  sobre sin `--json`, `audit --contract` desconocido devolvía una lista vacía,
+  un `--days` absurdo desbordaba a `internal`, `~/cyii-data` se creaba 0755 y
+  `nights_with_data` cambiaba de significado. El juicio no otorga permiso de
+  entrega: publicar sigue siendo decisión de Michel.
+
 - Verificado el camino agente en **sesión limpia** (2026-12-02): sin nombrar el CLI en el prompt, una sesión nueva encontró la skill y ejecutó `sync --days 2` (1 contrato, 0 lecturas nuevas —el archivo ya estaba al día—) y `audit` (30 facturas, 1 marcada), coincidiendo con la ejecución de control. No hizo falta explicarle nada: `SKILL.md` e `instruct` bastaron. Observación: el agente usó la salida **humana**, no `--json`, así que el contrato de máquina sigue verificado por tests y por ejecuciones dirigidas, pero no por uso espontáneo.
 
 - Cerrado el frente "Recordarme" (2026-12-01): la página de login servida sin sesión (181 KB) no tiene ni un checkbox ni las cadenas `remember`/`recordar`/`mantener`, y la pantalla de acceso muestra solo perfil, NIF, contraseña y Entrar. Como la sesión es una cookie de Liferay y el login exige reCAPTCHA, no hay nada que refrescar. El keepalive es el techo del producto, no un puente hacia otra cosa; el README y `cyii guide` dejan de prometer "Recordarme".

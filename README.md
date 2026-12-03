@@ -17,12 +17,12 @@ Sí:
 - archiva **consumo diario y horario**, lecturas y **facturas en PDF**;
 - compara facturas con consumo medido y marca desviaciones de más del 5 %;
 - detecta consumo nocturno continuo, que es como se ve una fuga;
-- funciona sin conexión una vez archivado, y exporta en JSON para tus scripts.
+- funciona sin conexión una vez archivado, y exporta en JSON para tus scripts;
+- es de solo lectura del portal, y eso es una promesa: consulta y descarga,
+  nada más.
 
 No:
 
-- **no es de solo lectura del portal**, y eso es una promesa: consulta y
-  descarga, nada más;
 - no paga facturas, no tramita nada, no comunica lecturas, no da de alta ni de
   baja contratos;
 - no guarda tu contraseña (no la pide nunca);
@@ -124,6 +124,10 @@ periodo                  m³ facturados  m³ medidos  desviación  estimada
 periodo completo no se inventa una desviación. Las lecturas estimadas se marcan
 siempre.
 
+Si el archivo aún no tiene facturas, `cyii audit` no finge un informe vacío:
+sale con 1 y `type: no_data`. Y un `--contract` que no casa con ningún
+contrato ni con ninguna factura es un error de uso (2), no un informe limpio.
+
 Hay días que el portal no sirve (el contador no comunicó) y el CLI no los
 rellena con estimaciones. En ese caso solo se marca lo que sigue siendo
 demostrable: **sobreconsumo facturado**, porque lo ya medido supera lo facturado
@@ -140,8 +144,9 @@ $ cyii leaks --days 14
 
 Un `data` vacío significa **comprobado y limpio**. Si al contrato le falta una
 semana completa de noches con lectura, el CLI no adivina: devuelve un objeto con
-`"insufficient": true` y `nights_with_data`, para que se sepa que ese contrato
-no se pudo juzgar.
+`"insufficient": true`, `nights_with_data` (noches con lectura en la ventana,
+seguidas o no) y `nights_consecutive` (la tirada seguida más larga), para que se
+sepa que ese contrato no se pudo juzgar y por qué.
 
 Si le pones nombre con `cyii contract alias casa`, tanto `leaks` como
 `audit --contract casa` lo usan en lugar del número.
@@ -174,8 +179,9 @@ El CLI nunca rellena un hueco con estimaciones:
   su resumen);
 - `cyii audit` marca esos periodos como `s/d`, con los días medidos frente a los
   esperados;
-- `cyii leaks` devuelve `{"insufficient": true, "nights_with_data": N}` cuando no
-  hay una semana completa de noches.
+- `cyii leaks` devuelve
+  `{"insufficient": true, "nights_with_data": N, "nights_consecutive": M}` cuando
+  no hay una semana completa de noches.
 
 Cero es agua que no corrió; hueco es agua que no se sabe.
 
@@ -183,7 +189,8 @@ Cero es agua que no corrió; hueco es agua que no se sabe.
 
 `--json` vale en cualquier posición (`cyii --json audit` y `cyii audit --json`
 son lo mismo) y deja **exactamente un objeto JSON en stdout**, también cuando
-algo falla. La prosa humana se va a stderr.
+algo falla: un comando o una opción que no existe responde `usage` con 2, no
+un stdout vacío. La prosa humana se va a stderr.
 
 Éxito y fallo tienen la misma forma:
 
@@ -206,11 +213,17 @@ leer el mensaje. Un código 1 puede ser `no_data` (te falta `cyii sync`) o
 | `unexpected_format` | 4 | no | contarlo: el portal cambió |
 | `rate_limited` | 5 | sí | esperar 30 s y reintentar |
 
-`leaks` es JSON por naturaleza: emite la envoltura siempre y `--json` no cambia
-nada. `auth status --json` responde `{"valid": true, "captured_at": ...}`.
+`leaks` es JSON por naturaleza: emite la envoltura siempre, en éxito y en fallo,
+y `--json` no cambia nada. `auth status --json` responde
+`{"valid": true, "captured_at": ...}`.
 
 Cambio incompatible en 0.2.0: la carga útil de `sync`, `audit` y `leaks` vive
 ahora dentro de `data`.
+
+0.2.1 cierra huecos del contrato: `audit` sobre un archivo sin facturas es
+`no_data` (antes un `ok: true` vacío), un `--contract` desconocido es `usage`,
+los errores de argumentos respetan `--json`, un CSV roto sale con 4 y `leaks`
+añade `nights_consecutive` a los avisos de datos insuficientes.
 
 ## Para agentes
 

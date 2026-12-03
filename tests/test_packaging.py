@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -20,9 +21,28 @@ def test_certificate_ships_inside_the_package():
     assert http.CERT_PATH.is_file()
 
 
-def test_pyproject_ships_the_certificate_as_package_data():
+def _declared_packages(text):
+    """The packages list, parsed instead of grepped as one literal line.
+
+    The point is to fail when someone drops ``cyii.certs`` from the list: the
+    certificate would stay in the checkout and never reach a pipx install.
+    """
+    section = text.split("[tool.setuptools]", 1)[1]
+    section = section.split("[tool.setuptools.package-data]", 1)[0]
+    match = re.search(r"packages\s*=\s*\[(.*?)\]", section, re.S)
+    assert match, "pyproject.toml has no [tool.setuptools] packages list"
+    return {
+        item.strip().strip('"').strip("'")
+        for item in match.group(1).split(",")
+        if item.strip()
+    }
+
+
+def test_pyproject_ships_the_certificate_as_a_package():
     text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
+    assert "cyii" in _declared_packages(text)
+    assert "cyii.certs" in _declared_packages(text)
     assert "[tool.setuptools.package-data]" in text
     assert '"cyii.certs" = ["*.pem"]' in text
 

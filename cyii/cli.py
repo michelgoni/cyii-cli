@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from . import __version__, auth, config, contract, portal, reports, store, sync
-from .consumption import FetchError, RangeError
+from .consumption import FetchError, ParseError, RangeError
 from .http import Response, Transport, fetch
 
 EXIT_OK = 0
@@ -127,6 +127,26 @@ RETRY_PAUSE_SECONDS = 3.0
 
 _STATE = {"json": False, "printed": False, "failure": None}
 
+#: Whether --json appears in the raw argv, so a parse failure can still honour it.
+_ARGV_JSON = {"requested": False}
+
+
+class _ArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser that keeps the --json contract when parsing fails.
+
+    parse_args raises SystemExit before any handler runs, so without this the
+    most common agent mistake -- a typo in a flag -- would exit 2 with an empty
+    stdout, which is exactly what the documented contract forbids.
+    """
+
+    def error(self, message: str) -> None:
+        if _ARGV_JSON["requested"]:
+            self.print_usage(sys.stderr)
+            print("cyii: %s" % message, file=sys.stderr)
+            contract.write(contract.failure(contract.USAGE, message))
+            raise SystemExit(EXIT_USAGE)
+        super().error(message)
+
 
 def _begin(as_json: bool) -> None:
     """Reset the per-run output state before dispatch."""
@@ -145,13 +165,20 @@ def _error(
     message: str,
     error_type: str = contract.INTERNAL,
     human_fix=contract.UNSET,
+    always: bool = False,
     **extra,
 ) -> None:
-    """Report a human message on stderr and remember the machine-readable error."""
+    """Report a human message on stderr and remember the machine-readable error.
+
+    always writes the envelope right away: commands that are JSON by nature
+    (leaks) promise it in both success and failure, with or without --json.
+    """
     print(f"cyii: {message}", file=sys.stderr)
     _STATE["failure"] = contract.failure(
         error_type, message, human_fix=human_fix, **extra
     )
+    if always:
+        _write(_STATE["failure"])
 
 
 def _emit_success(data, always: bool = False) -> None:
@@ -375,6 +402,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
     except portal.FormatError as exc:
         _error(str(exc), contract.UNEXPECTED_FORMAT)
         return EXIT_FORMAT
+    except ParseError as exc:
+        _error(str(exc), contract.UNEXPECTED_FORMAT)
+        return EXIT_FORMAT
     except RangeError as exc:
         _error(str(exc), contract.USAGE)
         return EXIT_USAGE
@@ -459,12 +489,29 @@ def cmd_audit(args: argparse.Namespace) -> int:
         contract_id = _resolve_contract(conn, args.contract)
         if contract_id is _AMBIGUOUS:
             return EXIT_USAGE
+        if (
+            contract_id is not None
+            and not store.contracts_matching(conn, str(args.contract))
+            and not store.has_invoices_for(conn, contract_id)
+        ):
+            _error(
+                "no hay ningún contrato con id o alias %r" % args.contract,
+                contract.USAGE,
+            )
+            return EXIT_USAGE
         audits = reports.audit_invoices(conn, contract_id=contract_id)
     except sqlite3.Error as exc:
         _error("no se pudo leer el archivo: %s" % exc)
         return EXIT_ERROR
     finally:
         conn.close()
+
+    if not audits:
+        _error(
+            "no hay facturas que auditar; ejecuta cyii sync primero",
+            contract.NO_DATA,
+        )
+        return EXIT_ERROR
 
     if args.as_json:
         _emit_success(
@@ -473,10 +520,6 @@ def cmd_audit(args: argparse.Namespace) -> int:
                 "invoices": [audit.as_dict() for audit in audits],
             }
         )
-        return EXIT_OK
-
-    if not audits:
-        print("no hay facturas que auditar; ejecuta cyii sync primero")
         return EXIT_OK
 
     print("%-23s  %13s  %10s  %10s  %8s" % AUDIT_COLUMNS)
@@ -492,6 +535,14 @@ def cmd_leaks(args: argparse.Namespace) -> int:
             "hacen falta al menos %d días consecutivos para detectar una fuga"
             % reports.LEAK_CONSECUTIVE_DAYS,
             contract.USAGE,
+            always=True,
+        )
+        return EXIT_USAGE
+    if args.days > reports.MAX_LEAK_DAYS:
+        _error(
+            "como máximo %d días de lectura horaria" % reports.MAX_LEAK_DAYS,
+            contract.USAGE,
+            always=True,
         )
         return EXIT_USAGE
 
@@ -500,13 +551,14 @@ def cmd_leaks(args: argparse.Namespace) -> int:
         _error(
             "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
             contract.NO_DATA,
+            always=True,
         )
         return EXIT_ERROR
 
     try:
         conn = store.connect(path)
     except (store.SchemaError, sqlite3.Error) as exc:
-        _error("no se pudo abrir %s: %s" % (path, exc))
+        _error("no se pudo abrir %s: %s" % (path, exc), always=True)
         return EXIT_ERROR
 
     try:
@@ -514,12 +566,13 @@ def cmd_leaks(args: argparse.Namespace) -> int:
             _error(
                 "no hay contratos archivados; ejecuta cyii sync primero",
                 contract.NO_DATA,
+                always=True,
             )
             return EXIT_ERROR
         leaks = reports.detect_leaks(conn, days=args.days)
         aliases = store.alias_map(conn)
     except sqlite3.Error as exc:
-        _error("no se pudo leer el archivo: %s" % exc)
+        _error("no se pudo leer el archivo: %s" % exc, always=True)
         return EXIT_ERROR
     finally:
         conn.close()
@@ -712,13 +765,13 @@ def cmd_guide(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _json_parent() -> argparse.ArgumentParser:
+def _json_parent() -> _ArgumentParser:
     """Shared --json flag so it may appear before or after the subcommand.
 
     ``default=SUPPRESS`` keeps a subparser from overwriting the value the main
     parser already captured: without it, ``cyii --json audit`` would lose it.
     """
-    parent = argparse.ArgumentParser(add_help=False)
+    parent = _ArgumentParser(add_help=False)
     parent.add_argument(
         "--json",
         action="store_true",
@@ -731,7 +784,7 @@ def _json_parent() -> argparse.ArgumentParser:
 
 def build_parser() -> argparse.ArgumentParser:
     common = _json_parent()
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         prog="cyii",
         parents=[common],
         description="Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II.",
@@ -913,6 +966,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    _ARGV_JSON["requested"] = "--json" in raw
     parser = build_parser()
     args = parser.parse_args(argv)
 

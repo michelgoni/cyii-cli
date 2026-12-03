@@ -30,6 +30,7 @@ from cyii.consumption import HourlyReading  # noqa: E402
 from cyii.store import (  # noqa: E402
     connect,
     upsert_contract,
+    upsert_invoices,
     upsert_readings,
 )
 
@@ -110,6 +111,22 @@ def check_missing_archive(report, root):
         "exit=%s type=%s" % (completed.returncode, error_type(payload)),
     )
 
+    completed, payload = run(["audit", "--json"], empty)
+    report.check(
+        "audit con archivo vacío -> no_data, no [] como si estuviera auditado",
+        completed.returncode == 1 and error_type(payload) == "no_data",
+        "exit=%s type=%s" % (completed.returncode, error_type(payload)),
+    )
+
+    completed, payload = run(["--json", "no-existe"], empty)
+    report.check(
+        "--json con un comando que no existe -> un objeto JSON de uso",
+        completed.returncode == 2
+        and error_type(payload) == "usage"
+        and completed.stdout.strip().startswith("{"),
+        "exit=%s stdout=%r" % (completed.returncode, completed.stdout[:80]),
+    )
+
 
 def check_corrupt_archive(report, root):
     print("2. base corrupta (type internal, sin traza y sin volcar el fichero)")
@@ -152,6 +169,21 @@ def check_alias_round_trip(report, root):
     start = datetime.date.today() - datetime.timedelta(days=6)
     upsert_contract(connection, CONTRACT)
     upsert_readings(connection, CONTRACT, _nights(start, 7), "hour")
+    upsert_invoices(
+        connection,
+        [
+            {
+                "id": "SMOKE-1",
+                "contract_id": CONTRACT,
+                "period_start": start.isoformat(),
+                "period_end": (start + datetime.timedelta(days=6)).isoformat(),
+                "issued_on": (start + datetime.timedelta(days=6)).isoformat(),
+                "amount_eur": 12.0,
+                "m3": 1.0,
+                "estimated_read": 0,
+            }
+        ],
+    )
     connection.close()
 
     completed, payload = run(["contract", "alias", "casa", "--json"], home)

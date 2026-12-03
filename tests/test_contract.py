@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import json
 
-from cyii import auth, cli, config, contract
+import pytest
+
+from cyii import auth, cli, config, contract, store
+from cyii.consumption import ParseError
 
 SECRET = "s3cr3t-jsession-value"
 
@@ -69,6 +72,110 @@ def test_expired_session_is_typed_and_not_retryable(monkeypatch, tmp_path, capsy
     assert code == cli.EXIT_SESSION
     assert payload["error"]["type"] == contract.SESSION_EXPIRED
     assert payload["error"]["retryable"] is False
+
+
+def test_json_keeps_the_envelope_when_argparse_rejects_the_arguments(capsys):
+    cases = [
+        ["--json", "bogus"],
+        ["--json", "debug", "dump"],
+        ["--json", "leaks", "--days", "abc"],
+    ]
+
+    for argv in cases:
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main(argv)
+        captured = capsys.readouterr()
+
+        assert exit_info.value.code == cli.EXIT_USAGE, argv
+        payload = json.loads(captured.out)
+        assert payload["ok"] is False
+        assert payload["error"]["type"] == contract.USAGE
+        assert captured.err.strip()
+
+
+def test_audit_on_an_empty_archive_is_no_data(monkeypatch, tmp_path, capsys):
+    store.connect(tmp_path / "cyii.db").close()
+    monkeypatch.setattr(config, "db_path", lambda: tmp_path / "cyii.db")
+
+    code, out, _ = _run(capsys, ["audit", "--json"])
+
+    payload = json.loads(out)
+    assert code == cli.EXIT_ERROR
+    assert payload["ok"] is False
+    assert payload["error"]["type"] == contract.NO_DATA
+
+
+def test_audit_with_an_unknown_contract_is_a_usage_error(monkeypatch, tmp_path, capsys):
+    conn = store.connect(tmp_path / "cyii.db")
+    store.upsert_contract(conn, "111111111")
+    store.upsert_invoices(
+        conn,
+        [
+            {
+                "id": "A1",
+                "contract_id": "111111111",
+                "period_start": "2027-01-01",
+                "period_end": "2027-01-10",
+                "issued_on": "2027-01-10",
+                "amount_eur": 1.0,
+                "m3": 1.0,
+                "estimated_read": 0,
+            }
+        ],
+    )
+    conn.close()
+    monkeypatch.setattr(config, "db_path", lambda: tmp_path / "cyii.db")
+
+    code, out, _ = _run(capsys, ["audit", "--contract", "nope", "--json"])
+
+    payload = json.loads(out)
+    assert code == cli.EXIT_USAGE
+    assert payload["error"]["type"] == contract.USAGE
+
+
+def test_leaks_emits_the_envelope_even_without_json(monkeypatch, tmp_path, capsys):
+    store.connect(tmp_path / "cyii.db").close()
+    monkeypatch.setattr(config, "db_path", lambda: tmp_path / "cyii.db")
+
+    code = cli.main(["leaks"])
+    captured = capsys.readouterr()
+
+    payload = json.loads(captured.out)
+    assert code == cli.EXIT_ERROR
+    assert payload["error"]["type"] == contract.NO_DATA
+
+
+def test_leaks_rejects_an_absurd_number_of_days_as_usage(monkeypatch, tmp_path, capsys):
+    conn = store.connect(tmp_path / "cyii.db")
+    store.upsert_contract(conn, "111111111")
+    conn.close()
+    monkeypatch.setattr(config, "db_path", lambda: tmp_path / "cyii.db")
+
+    code, out, _ = _run(capsys, ["leaks", "--days", str(10 ** 20), "--json"])
+
+    payload = json.loads(out)
+    assert code == cli.EXIT_USAGE
+    assert payload["error"]["type"] == contract.USAGE
+
+
+def test_sync_reports_a_broken_csv_as_unexpected_format(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(config, "db_path", lambda: tmp_path / "cyii.db")
+    monkeypatch.setattr(
+        auth, "load_session", lambda *a, **k: auth.Session(cookies={"JSESSIONID": "x"})
+    )
+    monkeypatch.setattr(cli, "Transport", lambda *a, **k: object())
+
+    def boom(*args, **kwargs):
+        raise ParseError("required column 'Frecuencia' missing from the CSV header")
+
+    monkeypatch.setattr(cli.sync, "run_sync", boom)
+
+    code, out, _ = _run(capsys, ["sync", "--days", "2", "--json"])
+
+    payload = json.loads(out)
+    assert code == cli.EXIT_FORMAT
+    assert payload["error"]["type"] == contract.UNEXPECTED_FORMAT
+    assert "Frecuencia" in payload["error"]["message"]
 
 
 def test_json_works_before_and_after_the_subcommand(capsys):

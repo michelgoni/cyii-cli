@@ -72,6 +72,13 @@ def test_the_skill_is_discoverable_from_the_project():
     assert discoverable.resolve() == SKILL.resolve()
 
 
+def test_readme_states_the_read_only_promise_affirmatively():
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "no es de solo lectura" not in readme
+    assert "es de solo lectura" in readme
+
+
 def test_readme_mentions_the_skill_and_instruct():
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 

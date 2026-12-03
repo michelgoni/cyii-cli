@@ -25,6 +25,11 @@ LEAK_CONSECUTIVE_DAYS = 7
 
 DEFAULT_LEAK_DAYS = 14
 
+#: Guard against a --days value large enough to overflow a timedelta. Ten
+#: years is far beyond the hourly retention the portal keeps, but it leaves
+#: room for an archive that grows over time.
+MAX_LEAK_DAYS = 3650
+
 _INVOICE_QUERY = (
     "SELECT id, contract_id, period_start, period_end, m3, estimated_read"
     " FROM invoices"
@@ -173,7 +178,10 @@ class LeakReport:
     night_avg_m3: Optional[float] = None
     first_day: Optional[datetime.date] = None
     last_day: Optional[datetime.date] = None
+    #: Nights in the window that have night readings, consecutive or not.
     nights_with_data: int = 0
+    #: Longest run of consecutive nights with data; 7 are needed to judge.
+    nights_consecutive: int = 0
     insufficient: bool = False
 
     def as_dict(self, alias: Optional[str] = None) -> dict:
@@ -183,6 +191,7 @@ class LeakReport:
                 "alias": alias,
                 "insufficient": True,
                 "nights_with_data": self.nights_with_data,
+                "nights_consecutive": self.nights_consecutive,
             }
         return {
             "contract": self.contract_id,
@@ -311,7 +320,8 @@ def detect_leaks(
             reports.append(
                 LeakReport(
                     contract_id=str(candidate),
-                    nights_with_data=nights,
+                    nights_with_data=len(minimums),
+                    nights_consecutive=nights,
                     insufficient=True,
                 )
             )

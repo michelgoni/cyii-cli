@@ -26,6 +26,14 @@ def _open(tmp_path: Path):
     return connect(tmp_path / "cyii.db")
 
 
+def test_the_archive_directory_is_private(tmp_path):
+    data = tmp_path / "cyii-data"
+
+    connect(data / "cyii.db").close()
+
+    assert (data.stat().st_mode & 0o777) == config.DIR_MODE
+
+
 def test_connect_creates_schema_with_version(tmp_path):
     conn = _open(tmp_path)
 

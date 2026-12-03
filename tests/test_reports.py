@@ -324,8 +324,8 @@ def test_cli_audit_says_so_when_there_are_no_invoices(monkeypatch, tmp_path, cap
 
     code = cli.main(["audit"])
 
-    assert code == 0
-    assert "no hay facturas que auditar" in capsys.readouterr().out
+    assert code == 1
+    assert "no hay facturas que auditar" in capsys.readouterr().err
 
 
 def test_cli_audit_shows_a_dash_without_measurements(monkeypatch, tmp_path, capsys):
@@ -448,6 +448,7 @@ def test_leaks_need_seven_consecutive_nights(tmp_path):
     assert len(leaks) == 1
     assert leaks[0].insufficient is True
     assert leaks[0].nights_with_data == 6
+    assert leaks[0].nights_consecutive == 6
 
 
 def test_leaks_use_the_lowest_night_hour(tmp_path):
@@ -498,7 +499,8 @@ def test_leaks_break_the_streak_on_a_day_without_night_readings(tmp_path):
     )
 
     assert leaks[0].insufficient is True
-    assert leaks[0].nights_with_data == 4
+    assert leaks[0].nights_with_data == 8
+    assert leaks[0].nights_consecutive == 4
 
 
 def test_leaks_report_the_longest_run(tmp_path):
@@ -596,6 +598,7 @@ def test_leak_as_dict_for_insufficient_data(tmp_path):
         "alias": None,
         "insufficient": True,
         "nights_with_data": 0,
+        "nights_consecutive": 0,
     }
 
 
@@ -661,6 +664,7 @@ def test_cli_leaks_says_when_there_is_not_enough_data(monkeypatch, tmp_path, cap
             "alias": None,
             "insufficient": True,
             "nights_with_data": 0,
+            "nights_consecutive": 0,
         }
     ]
 
