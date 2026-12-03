@@ -8,10 +8,6 @@ on:
 jobs:
   tests:
     name: ${{ matrix.os }} / python ${{ matrix.python-version }}
-    # GitHub's macOS pool cancels these jobs without ever assigning a runner
-    # (fifteen minutes, no log), so macOS does not gate every push: it runs on
-    # demand. Linux, which starts in seconds, is the gate.
-    if: matrix.manual != true || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -22,17 +18,29 @@ jobs:
             python-version: "3.9"
           - os: ubuntu-latest
             python-version: "3.12"
-          # Python 3.9 stays on ubuntu-22.04: the macOS 3.9 leg was cancelled
-          # without a runner every time, and macOS does not depend on the
-          # interpreter version. This leg only runs on workflow_dispatch.
-          - os: macos-latest
-            python-version: "3.12"
-            manual: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run the offline suite
+        run: python -m pytest -q
+
+  macos:
+    name: macos-latest / python 3.12
+    # GitHub's macOS pool cancels these jobs without ever assigning a runner
+    # (fifteen minutes, no log). That is not fixable from here, and the matrix
+    # context is not available in a job-level if, so macOS is its own job and
+    # only runs on demand. Python 3.9 is covered by ubuntu-22.04.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - name: Install pytest
         run: python -m pip install pytest
       - name: Run the offline suite

@@ -88,16 +88,15 @@ def test_ci_gates_pushes_on_linux_and_runs_macos_on_demand():
     assert pairs == {
         ("ubuntu-22.04", "3.9"),
         ("ubuntu-latest", "3.12"),
-        ("macos-latest", "3.12"),
     }
 
-    macos = [entry for entry in entries if entry["os"].startswith("macos")]
-    assert len(macos) == 1
     # GitHub's macOS pool cancelled these jobs without ever assigning a
-    # runner: fifteen minutes, twice in a row, no log. macOS is on demand.
-    assert macos[0].get("manual") == "true"
-    assert "matrix.manual != true" in text
-    assert "github.event_name == 'workflow_dispatch'" in text
+    # runner: fifteen minutes, twice in a row, no log. It cannot be fixed from
+    # the workflow, and matrix is not available in a job-level if, so macOS is
+    # a separate job that only runs on demand.
+    assert text.count("runs-on: macos-latest") == 1
+    assert "if: github.event_name == 'workflow_dispatch'" in text
+    assert 'python-version: "3.12"' in text
 
     assert "python -m pip install pytest" in text
     assert "python -m pytest -q" in text

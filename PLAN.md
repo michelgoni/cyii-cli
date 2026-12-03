@@ -426,7 +426,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 **Commit:** `chore: packaging, ci and public readme`
 
 - Comprobar que el paquete se instala sin dependencias: `.venv/bin/python -m pip install -e .` y luego `.venv/bin/cyii --version` responde.
-- `.github/workflows/tests.yml`: matriz `ubuntu-22.04 / 3.9`, `ubuntu-latest / 3.12` y `macos-latest / 3.12`, pasos `pip install pytest`, `python -m pytest -q`. Sin secretos, sin red: los tests `live` quedan fuera por `addopts`. La cuarta combinación (macOS 3.9) se retiró el 2026-12-03: ver la nota de ejecución.
+- `.github/workflows/tests.yml`: matriz `ubuntu-22.04 / 3.9` y `ubuntu-latest / 3.12` en cada push, más un job `macos-latest / 3.12` que solo corre con `workflow_dispatch`. Pasos `pip install pytest`, `python -m pytest -q`. Sin secretos, sin red: los tests `live` quedan fuera por `addopts`. El 2026-12-03 se retiró la leg de macOS 3.9 y macOS pasó a ejecutarse a mano: ver la nota de ejecución.
 - `README.md` público, en español, pensado para quien llega de GitHub sin contexto:
   1. qué es y qué no es (solo lectura, no paga, no tramita);
   2. requisitos: Python 3.9+, macOS o Linux;
@@ -568,18 +568,17 @@ Notas de ejecución:
 - La leg `macos-latest / 3.9` del CI se retira (2026-12-03). No era un fallo
   del código: GitHub cancelaba el job sin llegar a asignarle runner
   ("the job was not acquired by Runner of type hosted"), y el historial enseña
-  que la de 3.12 sí arranca de forma consistente. Una leg que nunca empieza no
-  aporta cobertura y solo entrena a ignorar el rojo, así que la matriz queda en
-  tres combinaciones: `ubuntu-22.04 / 3.9` (donde ya se cubre el intérprete),
-  `ubuntu-latest / 3.12` y `macos-latest / 3.12`. Se descartó `macos-15-intel`
-  porque es la última imagen x86_64 y un pool más pequeño: cambiaba una leg
-  hambrienta por otra. `macos-13` y `macos-14` ya están retirados. Un test
-  parsea la matriz y fija las tres combinaciones para que no vuelvan por
-  inercia. Segundo ajuste el mismo día: con la matriz ya reducida, la leg de
-  macOS 3.12 también murió sin runner tras 15 minutos, así que macOS deja de
-  bloquear los pushes y pasa a `workflow_dispatch` (`manual: true` + `if`).
-  Linux, que arranca en 20 s, es la puerta; macOS se comprueba a mano cuando
-  se quiere, y el Mac de desarrollo ejecuta la suite a diario de todas formas.
+  que la de 3.12 sí arrancaba casi siempre. Una leg que nunca empieza no
+  aporta cobertura y solo entrena a ignorar el rojo.
+- El mismo día, con la matriz ya reducida, la leg de macOS 3.12 también murió
+  sin runner tras 15 minutos. Como `matrix` no existe en un `if` de job, macOS
+  pasa a ser un job aparte con `if: github.event_name == 'workflow_dispatch'`:
+  los pushes y PR los decide Linux (`ubuntu-22.04 / 3.9` y `ubuntu-latest /
+  3.12`, que arrancan en 20 s) y macOS se lanza a mano desde la pestaña
+  Actions. `macos-13` y `macos-14` están retirados, y `macos-15-intel` es la
+  última imagen x86_64 y un pool más pequeño, así que no se usa como refugio.
+  El test parsea la matriz y fija las dos combinaciones de Linux, el job de
+  macOS y su condición.
 - Judgment Day sobre `04faeca` (2026-12-03): dos jueces ciegos, cero hallazgos
   críticos y tres avisos confirmados por ambos, todos reproducidos por el
   orquestador. Corregidos en `0.2.1`: el README negaba ser de solo lectura, los
