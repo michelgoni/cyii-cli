@@ -574,6 +574,11 @@ Notas de ejecución:
   toca nada), y el resto sigue protegido por la regla de no sobrescribir. Tres
   días cubren un fin de semana sin `sync`. Lo destapó un agente al que se le
   pidió el consumo de 14 días y contestó 1,715 m³ cuando eran ~1,80.
+  Verificado en vivo el 2026-12-04 con `cyii sync --days 3`: reparó **dos**
+  días, no uno (12-02 0,00267 → 0,08741 y 12-03 0,01482 → 0,12399), con
+  `readings_new: 25, readings_updated: 2`; la segunda pasada dio `0/0`, `audit`
+  siguió en 1 de 30 y `leaks` en `[]`. El total de 14 días queda en 1,7867 m³
+  por las dos granularidades, que ahora coinciden.
 - La leg `macos-latest / 3.9` del CI se retira (2026-12-03). No era un fallo
   del código: GitHub cancelaba el job sin llegar a asignarle runner
   ("the job was not acquired by Runner of type hosted"), y el historial enseña
