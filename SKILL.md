@@ -54,6 +54,10 @@ vacía disfrazada de informe.
 `nights_consecutive` es la tirada seguida más larga y la que decide si se puede
 juzgar.
 
+Para "cuánto he consumido en N días" usa `cyii consumption --days N --json`;
+no leas la base a mano. Si `complete` es `false`, el total es un **mínimo**,
+porque faltan días, y hay que decirlo así.
+
 Los JSON de `audit` y `leaks` contienen el **número de contrato**. Resume, no
 reproduzcas la salida cruda en el chat: el número identifica el suministro de la
 persona.
@@ -61,8 +65,9 @@ persona.
 ## Flujo
 
 1. `cyii sync` — archiva lo nuevo. Necesita cookie y red.
-2. `cyii audit` — factura frente a consumo medido. Sin red.
-3. `cyii leaks` — consumo nocturno continuo. Sin red.
+2. `cyii consumption --days 30` — suma el consumo del archivo. Sin red.
+3. `cyii audit` — factura frente a consumo medido. Sin red.
+4. `cyii leaks` — consumo nocturno continuo. Sin red.
 
 ## Errores
 

@@ -565,6 +565,13 @@ Queda un solo candidato, y no toca la autenticación:
 
 Notas de ejecución:
 
+- `0.3.0` (2026-12-04): `cyii consumption --days N [--contract ID|ALIAS]
+  [--breakdown]` cierra el hueco que obligaba a un agente a leer el SQLite a
+  mano para contestar "cuánto he consumido". Solo archivo: no toca sesión ni
+  red. Prefiere la fila diaria y cae a la suma horaria por día, diciendo de
+  dónde viene cada uno; `complete` avisa de que el total es un mínimo cuando
+  faltan días. Verificado sobre el archivo real: 14 días → 1,787 m³, 14 con
+  dato y 0 sin dato, coincidiendo con la suma horaria al cuarto decimal.
 - `0.2.2` (2026-12-04), salido de la prueba con agentes: `sync` congela la
   fila diaria del día en curso. Un `sync` a media mañana guarda el consumo de
   esa mañana y `upsert_readings` no sobrescribe sin `--force`, así que el día

@@ -7,6 +7,7 @@ Exit codes: 0 ok, 1 generic error, 2 bad usage, 3 expired session,
 from __future__ import annotations
 
 import argparse
+import datetime
 import os
 import sqlite3
 import sys
@@ -487,6 +488,95 @@ def _audit_summary(audits: List[reports.InvoiceAudit]) -> str:
     return line
 
 
+def cmd_consumption(args: argparse.Namespace) -> int:
+    """Sum the archived consumption. Reads the file: no session, no network."""
+    if args.days < 1:
+        _error("el número de días debe ser al menos 1", contract.USAGE)
+        return EXIT_USAGE
+    if args.days > reports.MAX_CONSUMPTION_DAYS:
+        _error("como máximo %d días" % reports.MAX_CONSUMPTION_DAYS, contract.USAGE)
+        return EXIT_USAGE
+
+    path = config.db_path()
+    if not path.exists():
+        _error(
+            "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
+            contract.NO_DATA,
+        )
+        return EXIT_ERROR
+
+    try:
+        conn = store.connect(path)
+    except (store.SchemaError, sqlite3.Error) as exc:
+        _error("no se pudo abrir %s: %s" % (path, exc))
+        return EXIT_ERROR
+
+    try:
+        known = store.list_contracts(conn)
+        if not known:
+            _error(
+                "no hay contratos archivados; ejecuta cyii sync primero",
+                contract.NO_DATA,
+            )
+            return EXIT_ERROR
+        if args.contract is not None:
+            contract_id = _resolve_contract(conn, args.contract)
+            if contract_id is _AMBIGUOUS:
+                return EXIT_USAGE
+            if not store.contracts_matching(conn, str(args.contract)):
+                _error(
+                    "no hay ningún contrato con id o alias %r" % args.contract,
+                    contract.USAGE,
+                )
+                return EXIT_USAGE
+        elif len(known) == 1:
+            contract_id = known[0][0]
+        else:
+            _error(
+                "hay %d contratos; indica cuál con --contract ID" % len(known),
+                contract.USAGE,
+            )
+            return EXIT_USAGE
+        summary = reports.consumption_summary(conn, contract_id, days=args.days)
+        alias = store.alias_map(conn).get(str(contract_id))
+    except sqlite3.Error as exc:
+        _error("no se pudo leer el archivo: %s" % exc)
+        return EXIT_ERROR
+    finally:
+        conn.close()
+
+    if not summary.days:
+        _error(
+            "no hay lecturas de ese contrato en los últimos %d días; ejecuta cyii sync primero"
+            % args.days,
+            contract.NO_DATA,
+        )
+        return EXIT_ERROR
+
+    if args.as_json:
+        _emit_success(summary.as_dict(alias=alias, breakdown=args.breakdown))
+        return EXIT_OK
+
+    print("periodo   %s - %s  (%d días)" % (
+        summary.period_start.strftime("%d/%m/%Y"),
+        summary.period_end.strftime("%d/%m/%Y"),
+        summary.days_requested,
+    ))
+    print("total     %s m³" % _es(summary.total_m3, 3))
+    print("media     %s m³/día" % _es(summary.daily_avg_m3, 3))
+    print("%d días con dato, %d sin dato" % (summary.days_with_data, summary.days_without_data))
+
+    if args.breakdown:
+        seen = {item.day: item for item in summary.days}
+        print("%-12s %10s" % ("día", "m³"))
+        for offset in range(summary.days_requested):
+            day = summary.period_start + datetime.timedelta(days=offset)
+            item = seen.get(day)
+            value = _es(item.m3, 3) if item else "—"
+            print("%-12s %10s" % (day.strftime("%d/%m/%Y"), value))
+    return EXIT_OK
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     path = config.db_path()
     if not path.exists():
@@ -693,6 +783,7 @@ def cmd_contract_alias(args: argparse.Namespace) -> int:
 INSTRUCT_FLOWS = [
     "auth set: una persona captura la cookie del navegador; es el único paso que no puede hacer un agente",
     "sync: archiva contratos, consumo y facturas; necesita la cookie y red",
+    "consumption: suma el consumo de un rango sin red, con la media y los huecos",
     "audit: compara cada factura con el consumo medido; funciona sin red",
     "leaks: busca consumo nocturno continuo; funciona sin red",
 ]
@@ -898,6 +989,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="reescribe lecturas y PDFs ya guardados"
     )
     sync_parser.set_defaults(func=cmd_sync)
+
+    consumption_parser = commands.add_parser(
+        "consumption",
+        parents=[common],
+        help="suma el consumo archivado de los últimos días",
+        description=(
+            "Suma el consumo diario archivado de los últimos días, con la media y "
+            "los días sin lectura. Funciona sin red y sin sesión: lee el archivo."
+        ),
+    )
+    consumption_parser.add_argument(
+        "--days",
+        type=int,
+        default=reports.DEFAULT_CONSUMPTION_DAYS,
+        help="días a sumar, contando hoy (por defecto %d)" % reports.DEFAULT_CONSUMPTION_DAYS,
+    )
+    consumption_parser.add_argument(
+        "--contract",
+        metavar="ID|ALIAS",
+        help="de qué contrato (si hay más de uno)",
+    )
+    consumption_parser.add_argument(
+        "--breakdown",
+        action="store_true",
+        help="desglose día a día, con los huecos marcados",
+    )
+    consumption_parser.set_defaults(func=cmd_consumption)
 
     audit_parser = commands.add_parser(
         "audit",

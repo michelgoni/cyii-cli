@@ -25,6 +25,12 @@ LEAK_CONSECUTIVE_DAYS = 7
 
 DEFAULT_LEAK_DAYS = 14
 
+#: Default window for the consumption report: a month is what people ask for.
+DEFAULT_CONSUMPTION_DAYS = 30
+
+#: Guard against a --days value large enough to overflow a timedelta.
+MAX_CONSUMPTION_DAYS = 3650
+
 #: Guard against a --days value large enough to overflow a timedelta. Ten
 #: years is far beyond the hourly retention the portal keeps, but it leaves
 #: room for an archive that grows over time.
@@ -202,6 +208,126 @@ class LeakReport:
             "last_day": self.last_day.isoformat(),
             "insufficient": False,
         }
+
+
+@dataclass(frozen=True)
+class ConsumptionDay:
+    """One day of consumption, with the granularity it came from."""
+
+    day: datetime.date
+    m3: float
+    granularity: str
+
+
+@dataclass(frozen=True)
+class ConsumptionSummary:
+    """Consumption over a window, and how much of it the archive can prove."""
+
+    contract_id: str
+    period_start: datetime.date
+    period_end: datetime.date
+    days_requested: int
+    days: List[ConsumptionDay]
+
+    @property
+    def total_m3(self) -> float:
+        return round(sum(item.m3 for item in self.days), 4)
+
+    @property
+    def days_with_data(self) -> int:
+        return len(self.days)
+
+    @property
+    def days_without_data(self) -> int:
+        return self.days_requested - len(self.days)
+
+    @property
+    def complete(self) -> bool:
+        """Whether every requested day has a reading, so the total is exact."""
+        return self.days_without_data == 0
+
+    @property
+    def daily_avg_m3(self) -> Optional[float]:
+        if not self.days:
+            return None
+        return round(self.total_m3 / len(self.days), 4)
+
+    def as_dict(self, alias: Optional[str] = None, breakdown: bool = False) -> dict:
+        payload = {
+            "contract": self.contract_id,
+            "alias": alias,
+            "period_start": self.period_start.isoformat(),
+            "period_end": self.period_end.isoformat(),
+            "days_requested": self.days_requested,
+            "days_with_data": self.days_with_data,
+            "days_without_data": self.days_without_data,
+            "complete": self.complete,
+            "total_m3": self.total_m3,
+            "daily_avg_m3": self.daily_avg_m3,
+        }
+        if breakdown:
+            payload["days"] = [
+                {
+                    "day": item.day.isoformat(),
+                    "m3": round(item.m3, 4),
+                    "granularity": item.granularity,
+                }
+                for item in self.days
+            ]
+        return payload
+
+
+def consumption_summary(
+    conn,
+    contract_id,
+    days: int = DEFAULT_CONSUMPTION_DAYS,
+    today: Optional[datetime.date] = None,
+) -> ConsumptionSummary:
+    """Sum the archived consumption of the last ``days``, without the network.
+
+    A day counts with its daily reading; when the archive has none, the hourly
+    rows of that day are summed instead and the entry says so. Days with no
+    readings at all are not filled in: ``days_without_data`` reports them.
+    """
+    if days < 1:
+        raise ValueError("the number of days must be at least 1")
+    end = today or datetime.date.today()
+    start = end - datetime.timedelta(days=days - 1)
+
+    daily = {
+        row[0]: float(row[1])
+        for row in conn.execute(
+            "SELECT ts, m3 FROM readings WHERE contract_id = ?"
+            " AND granularity = 'day' AND ts BETWEEN ? AND ?",
+            (str(contract_id), start.isoformat(), end.isoformat()),
+        )
+    }
+    hourly = {
+        row[0]: float(row[1])
+        for row in conn.execute(
+            "SELECT substr(ts, 1, 10), SUM(m3) FROM readings WHERE contract_id = ?"
+            " AND granularity = 'hour' AND substr(ts, 1, 10) BETWEEN ? AND ?"
+            " GROUP BY 1",
+            (str(contract_id), start.isoformat(), end.isoformat()),
+        )
+    }
+
+    rows = []
+    for offset in range(days):
+        day = start + datetime.timedelta(days=offset)
+        key = day.isoformat()
+        if key in daily:
+            rows.append(ConsumptionDay(day, daily[key], "day"))
+        elif key in hourly:
+            rows.append(ConsumptionDay(day, hourly[key], "hour"))
+
+    return ConsumptionSummary(
+        contract_id=str(contract_id),
+        period_start=start,
+        period_end=end,
+        days_requested=days,
+        days=rows,
+    )
 
 
 def _night_minimums(conn, contract_id, start, end):

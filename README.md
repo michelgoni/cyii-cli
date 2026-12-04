@@ -97,6 +97,7 @@ legible por máquina. Ver [Para scripts y agentes](#para-scripts-y-agentes).
 | `cyii auth status [--quiet]` | Dice si la cookie guardada sigue viva (`--quiet`: calla si está bien). |
 | `cyii auth set` | Lee una cookie de stdin, la valida y la guarda. |
 | `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (2 por defecto) y las facturas nuevas. |
+| `cyii consumption [--days N] [--contract ID\|ALIAS] [--breakdown] [--json]` | Suma el consumo archivado de los últimos `N` días (30 por defecto). Sin red. |
 | `cyii audit [--contract ID] [--json]` | Compara cada factura con el consumo medido de su periodo. |
 | `cyii leaks [--days 14] [--json]` | Busca consumo nocturno continuo (posible fuga). |
 | `cyii contract alias [NOMBRE] [--contract ID\|ALIAS] [--clear]` | Pone un nombre corto a un contrato (`casa`) para no ver el número; con `--clear` lo borra. |
@@ -114,6 +115,25 @@ El portal sirve el día en curso a medias, así que `sync` vuelve a mirar los
 media mañana se completa solo en la siguiente pasada. Repetirlo en seguida
 sigue sin cambiar nada. Los días más antiguos no se reescriben nunca salvo
 con `--force`.
+
+### Cuánto he consumido
+
+`cyii consumption` suma el archivo sin tocar la red ni la sesión: es la forma
+de responder "¿cuánta agua he gastado este mes?" desde la terminal o desde un
+agente.
+
+```console
+$ cyii consumption --days 14
+periodo   21/11/2026 - 04/12/2026  (14 días)
+total     1,787 m³
+media     0,128 m³/día
+14 días con dato, 0 sin dato
+```
+
+Con `--breakdown` añade el desglose diario y marca los huecos con `—`. Si hay
+más de un contrato hay que elegir con `--contract casa`. En JSON, `complete`
+dice si el total es exacto: cuando faltan días, el total es un **mínimo**, no
+la cifra final.
 
 La auditoría de facturas compara los m³ facturados con la suma del consumo
 archivado de ese periodo:
@@ -234,6 +254,9 @@ añade `nights_consecutive` a los avisos de datos insuficientes.
 0.2.2 arregla dos cosas: `sync` completa los días parciales de los últimos
 tres días (antes el consumo de la mañana quedaba congelado para siempre), y
 `cyii --json --version` responde un objeto JSON en vez de texto.
+
+0.3.0 añade `cyii consumption`, el comando que faltaba para preguntar cuánto
+se ha consumido en un rango sin abrir la base a mano.
 
 ## Para agentes
 

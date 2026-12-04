@@ -8,10 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from cyii import cli, reports
+from cyii import cli, contract, reports
 from cyii.consumption import HourlyReading, Reading, parse_csv
 from cyii.invoices import parse_invoices
-from cyii.store import connect, upsert_invoices, upsert_readings
+from cyii.store import (
+    connect,
+    set_alias,
+    upsert_contract,
+    upsert_invoices,
+    upsert_readings,
+)
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 CONTRACT = "999999999"
@@ -416,6 +422,171 @@ def _nights(start, count, m3=0.01):
     for offset in range(count):
         readings.extend(_night(start + datetime.timedelta(days=offset), m3))
     return readings
+
+
+def test_consumption_sums_the_window_and_counts_the_gaps(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _days(start, 5, 0.1), "day")
+
+    summary = reports.consumption_summary(
+        conn, CONTRACT, days=7, today=start + datetime.timedelta(days=7 - 1)
+    )
+
+    assert summary.period_start == start
+    assert summary.period_end == start + datetime.timedelta(days=6)
+    assert summary.total_m3 == 0.5
+    assert summary.days_with_data == 5
+    assert summary.days_without_data == 2
+    assert summary.complete is False
+    assert summary.daily_avg_m3 == 0.1
+
+
+def test_consumption_prefers_daily_and_falls_back_to_hourly(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    second = start + datetime.timedelta(days=1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _days(start, 1, 0.2), "day")
+    upsert_readings(
+        conn,
+        CONTRACT,
+        [HourlyReading(datetime.datetime.combine(start, datetime.time(hour)), 0.9) for hour in (2, 3)],
+        "hour",
+    )
+    upsert_readings(
+        conn,
+        CONTRACT,
+        [HourlyReading(datetime.datetime.combine(second, datetime.time(hour)), 0.05) for hour in range(4)],
+        "hour",
+    )
+
+    summary = reports.consumption_summary(conn, CONTRACT, days=2, today=second)
+
+    assert [(d.day, d.m3, d.granularity) for d in summary.days] == [
+        (start, 0.2, "day"),
+        (second, 0.2, "hour"),
+    ]
+    assert summary.total_m3 == 0.4
+    assert summary.complete is True
+
+
+def test_consumption_as_dict_shape(tmp_path):
+    start = datetime.date(2027, 1, 1)
+    conn = _open(tmp_path)
+    upsert_readings(conn, CONTRACT, _days(start, 2, 0.1), "day")
+
+    payload = reports.consumption_summary(
+        conn, CONTRACT, days=2, today=start + datetime.timedelta(days=1)
+    ).as_dict(alias="casa")
+
+    assert payload == {
+        "contract": CONTRACT,
+        "alias": "casa",
+        "period_start": "2027-01-01",
+        "period_end": "2027-01-02",
+        "days_requested": 2,
+        "days_with_data": 2,
+        "days_without_data": 0,
+        "complete": True,
+        "total_m3": 0.2,
+        "daily_avg_m3": 0.1,
+    }
+
+
+def _seed_one_contract(tmp_path, days_with_data=10, m3=0.05):
+    start = datetime.date.today() - datetime.timedelta(days=days_with_data - 1)
+    conn = _open(tmp_path)
+    upsert_contract(conn, CONTRACT)
+    set_alias(conn, CONTRACT, "casa")
+    upsert_readings(conn, CONTRACT, _days(start, days_with_data, m3), "day")
+    conn.close()
+
+
+def test_cli_consumption_reports_the_total(tmp_path, monkeypatch, capsys):
+    _seed_one_contract(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["consumption", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)["data"]
+    assert code == 0
+    assert payload["total_m3"] == 0.5
+    assert payload["alias"] == "casa"
+    assert payload["days_with_data"] == 10
+    assert payload["days_without_data"] == 20
+    assert payload["complete"] is False
+
+
+def test_cli_consumption_without_an_archive_is_no_data(tmp_path, monkeypatch, capsys):
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["consumption", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert payload["error"]["type"] == contract.NO_DATA
+
+
+def test_cli_consumption_needs_a_contract_when_several(tmp_path, monkeypatch, capsys):
+    _seed_one_contract(tmp_path)
+    conn = _open(tmp_path)
+    upsert_contract(conn, "888888888")
+    upsert_readings(conn, "888888888", _days(datetime.date.today(), 1, 0.1), "day")
+    conn.close()
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["consumption", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert payload["error"]["type"] == contract.USAGE
+
+
+def test_cli_consumption_accepts_an_alias(tmp_path, monkeypatch, capsys):
+    _seed_one_contract(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["consumption", "--days", "10", "--contract", "casa", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)["data"]
+    assert code == 0
+    assert payload["days_without_data"] == 0
+    assert payload["complete"] is True
+
+
+def test_cli_consumption_breakdown_lists_the_days(tmp_path, monkeypatch, capsys):
+    _seed_one_contract(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["consumption", "--days", "3", "--breakdown", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)["data"]
+    assert code == 0
+    assert len(payload["days"]) == 3
+    assert set(payload["days"][0]) == {"day", "m3", "granularity"}
+
+
+def test_cli_consumption_human_output_hides_the_contract_number(tmp_path, monkeypatch, capsys):
+    _seed_one_contract(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["consumption"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "m³" in out
+    assert CONTRACT not in out
+
+
+def test_cli_consumption_rejects_an_absurd_window(tmp_path, monkeypatch, capsys):
+    _seed_one_contract(tmp_path)
+    _use_archive(monkeypatch, tmp_path)
+
+    code = cli.main(["consumption", "--days", "999999999999", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert payload["error"]["type"] == contract.USAGE
 
 
 def test_leaks_flag_seven_consecutive_nights(tmp_path):
