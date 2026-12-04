@@ -565,6 +565,15 @@ Queda un solo candidato, y no toca la autenticación:
 
 Notas de ejecución:
 
+- `0.2.2` (2026-12-04), salido de la prueba con agentes: `sync` congela la
+  fila diaria del día en curso. Un `sync` a media mañana guarda el consumo de
+  esa mañana y `upsert_readings` no sobrescribe sin `--force`, así que el día
+  queda corto para siempre. Probado: el 2-dic guardaba 0,00267 m³ mientras sus
+  24 horas suman 0,08741. Arreglo: `store.refresh_readings()` reconcilia los
+  **tres últimos días** solo cuando el valor difiere (una segunda pasada no
+  toca nada), y el resto sigue protegido por la regla de no sobrescribir. Tres
+  días cubren un fin de semana sin `sync`. Lo destapó un agente al que se le
+  pidió el consumo de 14 días y contestó 1,715 m³ cuando eran ~1,80.
 - La leg `macos-latest / 3.9` del CI se retira (2026-12-03). No era un fallo
   del código: GitHub cancelaba el job sin llegar a asignarle runner
   ("the job was not acquired by Runner of type hosted"), y el historial enseña

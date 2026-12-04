@@ -12,6 +12,10 @@ from .consumption import fetch_daily, fetch_hourly, raise_for_failure
 
 DEFAULT_DAYS = 2
 
+#: How many trailing days the portal may still amend. A day archived while it
+#: is still running holds a partial value; the next syncs reconcile it.
+OPEN_WINDOW_DAYS = 3
+
 
 def _count(number: int, singular: str, plural: str) -> str:
     return "%d %s" % (number, singular if number == 1 else plural)
@@ -57,6 +61,13 @@ class SyncSummary:
             _count(self.invoices_new, "factura nueva", "facturas nuevas"),
             _count(self.gaps, "hueco", "huecos"),
         )
+
+
+def _day_of(reading, granularity: str) -> datetime.date:
+    """The calendar day a reading belongs to."""
+    if granularity == "hour":
+        return reading.ts.date()
+    return reading.date
 
 
 def _invoice_row(invoice, result, downloaded_at: Optional[str]) -> dict:
@@ -119,12 +130,27 @@ def run_sync(
 
         daily = fetch_daily(start, end, transport, contract.id)
         hourly = fetch_hourly(start, end, transport, contract.id)
-        for result in (
-            store.upsert_readings(conn, contract.id, daily, "day", force=force),
-            store.upsert_readings(conn, contract.id, hourly, "hour", force=force),
-        ):
-            readings_new += result.inserted
-            readings_updated += result.updated
+        # The last three days are still the portal's to amend: a sync during
+        # the day stores a partial value, and freezing it would under-count
+        # that day forever. Three days cover a weekend without a sync. Older
+        # days stay untouched unless --force.
+        open_since = end - datetime.timedelta(days=OPEN_WINDOW_DAYS - 1)
+        for granularity, readings in (("day", daily), ("hour", hourly)):
+            if force:
+                result = store.upsert_readings(
+                    conn, contract.id, readings, granularity, force=True
+                )
+                readings_new += result.inserted
+                readings_updated += result.updated
+                continue
+            settled = [r for r in readings if _day_of(r, granularity) < open_since]
+            recent = [r for r in readings if _day_of(r, granularity) >= open_since]
+            older = store.upsert_readings(conn, contract.id, settled, granularity)
+            fresh = store.refresh_readings(
+                conn, contract.id, recent, granularity, since=open_since
+            )
+            readings_new += older.inserted + fresh.inserted
+            readings_updated += older.updated + fresh.updated
         gaps += len(store.gaps(conn, contract.id, start, end))
 
         rows = []

@@ -238,6 +238,66 @@ def upsert_readings(
     return UpsertResult(inserted=inserted, unchanged=rest)
 
 
+def refresh_readings(
+    conn: sqlite3.Connection,
+    contract_id: str,
+    readings: Iterable,
+    granularity: str = DEFAULT_GRANULARITY,
+    since: Optional[datetime.date] = None,
+    source: str = "portal",
+) -> UpsertResult:
+    """Reconcile the readings the portal may still change.
+
+    A day is archived while it is still running, so its first stored value is
+    partial. ``upsert_readings`` never overwrites -- that protects the archive
+    from a worse source -- but it would freeze that partial value forever.
+    This updates only the timestamps at or after ``since``, and only when the
+    value actually differs, so a repeated sync stays a no-op.
+    """
+    _check_granularity(granularity)
+    if since is None:
+        raise ValueError("refresh_readings needs the date from which the portal may still change")
+
+    cutoff = since.isoformat()
+    values = {}
+    for reading in readings:
+        ts = _timestamp(reading, granularity)
+        if ts[:10] >= cutoff:
+            values[ts] = reading.m3
+    if not values:
+        return UpsertResult()
+
+    existing = {
+        row[0]: row[1]
+        for row in conn.execute(
+            "SELECT ts, m3 FROM readings"
+            " WHERE contract_id = ? AND granularity = ? AND ts >= ?",
+            (contract_id, granularity, cutoff),
+        )
+    }
+    inserted = updated = 0
+    with conn:
+        for ts in sorted(values):
+            m3 = values[ts]
+            if ts not in existing:
+                conn.execute(
+                    "INSERT INTO readings (contract_id, ts, m3, granularity, source)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (contract_id, ts, m3, granularity, source),
+                )
+                inserted += 1
+            elif float(existing[ts]) != float(m3):
+                conn.execute(
+                    "UPDATE readings SET m3 = ?, source = ?"
+                    " WHERE contract_id = ? AND ts = ? AND granularity = ?",
+                    (m3, source, contract_id, ts, granularity),
+                )
+                updated += 1
+    return UpsertResult(
+        inserted=inserted, updated=updated, unchanged=len(values) - inserted - updated
+    )
+
+
 _INVOICE_COLUMNS = (
     "id",
     "contract_id",

@@ -148,6 +148,23 @@ class _ArgumentParser(argparse.ArgumentParser):
         super().error(message)
 
 
+class _VersionAction(argparse.Action):
+    """--version that honours --json: an agent asked for a machine answer."""
+
+    def __init__(self, option_strings, **kwargs):
+        kwargs.setdefault("nargs", 0)
+        kwargs.setdefault("dest", argparse.SUPPRESS)
+        kwargs.setdefault("default", argparse.SUPPRESS)
+        super().__init__(option_strings, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if _ARGV_JSON["requested"]:
+            contract.write(contract.success({"version": __version__}))
+            parser.exit(0)
+        print("cyii %s" % __version__)
+        parser.exit(0)
+
+
 def _begin(as_json: bool) -> None:
     """Reset the per-run output state before dispatch."""
     _STATE["json"] = bool(as_json)
@@ -792,7 +809,9 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--version", action="version", version="cyii %s" % __version__
+        "--version",
+        action=_VersionAction,
+        help="show program's version number and exit",
     )
     commands = parser.add_subparsers(dest="command")
 

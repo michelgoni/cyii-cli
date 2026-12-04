@@ -178,6 +178,18 @@ def test_sync_reports_a_broken_csv_as_unexpected_format(monkeypatch, tmp_path, c
     assert "Frecuencia" in payload["error"]["message"]
 
 
+def test_json_version_is_an_envelope(capsys):
+    # An agent that asks for the version with --json must get JSON, not prose.
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--json", "--version"])
+    captured = capsys.readouterr()
+
+    assert exit_info.value.code == 0
+    payload = json.loads(captured.out)
+    assert payload["ok"] is True
+    assert payload["data"]["version"]
+
+
 def test_json_works_before_and_after_the_subcommand(capsys):
     _, before, _ = _run(capsys, ["--json", "guide"])
     _, after, _ = _run(capsys, ["guide", "--json"])

@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from cyii import auth, cli, config, portal
-from cyii.consumption import FetchError
+from cyii.consumption import FetchError, Reading, parse_csv
+from cyii.store import upsert_readings
 from cyii.http import Response
 from cyii.store import connect
 from cyii.sync import SyncSummary, run_sync
@@ -98,6 +99,43 @@ def test_sync_is_idempotent_on_a_second_run(tmp_path):
     assert second.invoices_new == 0
     assert second.invoices_downloaded == 0
     assert second.summary_line() == "1 contrato, 0 lecturas nuevas, 0 facturas nuevas, 0 huecos"
+
+
+def test_sync_refreshes_a_reading_the_portal_widened(tmp_path):
+    # A sync during the day stores a partial value for it; the archive must
+    # accept the complete one later instead of freezing the first read.
+    today = datetime.date(2027, 1, 6)
+    conn = _db(tmp_path)
+    upsert_readings(conn, "999999999", [Reading(today, 0.0001)], "day")
+    conn.close()
+    expected = {r.date: r.m3 for r in parse_csv((FIXTURES / "consumo_diario.csv").read_text(encoding="utf-8"))}[today]
+
+    summary = _sync(tmp_path, FakePortal())
+
+    conn = _db(tmp_path)
+    stored = conn.execute(
+        "SELECT m3 FROM readings WHERE granularity = 'day' AND ts = ?", (today.isoformat(),)
+    ).fetchone()[0]
+    assert stored == expected
+    assert stored != 0.0001
+    assert summary.readings_updated == 1
+    assert summary.readings_new == 77
+
+
+def test_sync_does_not_rewrite_a_settled_day(tmp_path):
+    # Days outside the open window are not the portal's to change any more.
+    settled = datetime.date(2027, 1, 1)
+    conn = _db(tmp_path)
+    upsert_readings(conn, "999999999", [Reading(settled, 9.99)], "day")
+    conn.close()
+
+    _sync(tmp_path, FakePortal())
+
+    conn = _db(tmp_path)
+    stored = conn.execute(
+        "SELECT m3 FROM readings WHERE granularity = 'day' AND ts = ?", (settled.isoformat(),)
+    ).fetchone()[0]
+    assert stored == 9.99
 
 
 def test_sync_records_where_each_pdf_went(tmp_path):

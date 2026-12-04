@@ -109,6 +109,12 @@ $ cyii sync --days 7
 1 contrato, 48 lecturas nuevas, 1 factura nueva, 0 huecos
 ```
 
+El portal sirve el día en curso a medias, así que `sync` vuelve a mirar los
+**tres últimos días** y corrige lo que haya crecido: un día sincronizado a
+media mañana se completa solo en la siguiente pasada. Repetirlo en seguida
+sigue sin cambiar nada. Los días más antiguos no se reescriben nunca salvo
+con `--force`.
+
 La auditoría de facturas compara los m³ facturados con la suma del consumo
 archivado de ese periodo:
 
@@ -224,6 +230,10 @@ ahora dentro de `data`.
 `no_data` (antes un `ok: true` vacío), un `--contract` desconocido es `usage`,
 los errores de argumentos respetan `--json`, un CSV roto sale con 4 y `leaks`
 añade `nights_consecutive` a los avisos de datos insuficientes.
+
+0.2.2 arregla dos cosas: `sync` completa los días parciales de los últimos
+tres días (antes el consumo de la mañana quedaba congelado para siempre), y
+`cyii --json --version` responde un objeto JSON en vez de texto.
 
 ## Para agentes
 
