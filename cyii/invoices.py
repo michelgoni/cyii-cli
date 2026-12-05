@@ -11,8 +11,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import List, Optional, Tuple
-from urllib.parse import urljoin
+from typing import Dict, List, Optional, Tuple
 
 from . import config, portal
 from .consumption import parse_number, raise_for_failure
@@ -242,7 +241,7 @@ def _pdf_url(row: List[_Cell], number: int, invoice_id: str) -> str:
     for cell in row:
         for href, label in cell.links:
             if href and "pdf" in _plain(label):
-                return urljoin(portal.BASE_URL + "/", html.unescape(href))
+                return portal.same_origin(html.unescape(href))
     raise portal.FormatError(
         "invoice row %d (%s): no Descarga en PDF link found"
         % (number, invoice_id)

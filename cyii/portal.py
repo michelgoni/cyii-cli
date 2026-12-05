@@ -7,9 +7,10 @@ import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Dict, List, Optional
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote, urljoin, urlsplit
 
 BASE_URL = "https://oficinavirtual.canaldeisabelsegunda.es"
+BASE_HOST = urlsplit(BASE_URL).netloc
 CONSUMPTION_URL = BASE_URL + "/group/ovir/consumo"
 INVOICES_URL = BASE_URL + "/group/ovir/facturas-y-consumo"
 LOGIN_PATH = "/c/portal/login"
@@ -26,6 +27,33 @@ CONTRACT_FORM_SUFFIX = "_contratoForm"
 
 class FormatError(RuntimeError):
     """The page did not contain the structure this CLI knows how to parse."""
+
+
+def _printable(value: str, limit: int = 60) -> str:
+    """Text safe to put in an error: no control characters, bounded length."""
+    return "".join(char for char in value if char.isprintable())[:limit]
+
+
+def same_origin(url: str, base: str = BASE_URL + "/") -> str:
+    """Resolve ``url`` against the portal and refuse anything off the portal.
+
+    Every request carries the session cookie, so a link copied from the page
+    must never be allowed to point somewhere else. Relative paths are fine;
+    absolute URLs on another host, scheme-relative ones and ``http://``
+    downgrades raise :class:`FormatError` instead of leaking the cookie.
+    """
+    raw = (url or "").strip()
+    if not raw:
+        raise FormatError("the portal page contains an empty link")
+    absolute = urljoin(base, raw)
+    parts = urlsplit(absolute)
+    if parts.scheme != "https" or parts.netloc != BASE_HOST:
+        raise FormatError(
+            "the portal page links outside the portal (%s://%s);"
+            " refusing to send the session there"
+            % (parts.scheme or "?", _printable(parts.netloc))
+        )
+    return absolute
 
 
 def is_login_location(location: str) -> bool:
@@ -83,7 +111,7 @@ def find_export_csv_url(page: str) -> str:
     for href in link_hrefs(page):
         decoded = html.unescape(href).replace("%2F", "/")
         if EXPORT_CSV_RESOURCE in decoded:
-            return urljoin(BASE_URL + "/", html.unescape(href))
+            return same_origin(html.unescape(href))
     raise FormatError("no CSV export link found on the consumption page")
 
 
@@ -187,7 +215,7 @@ def select_contract(page: str, contract_id: str) -> ContractSelection:
         for field in inputs:
             name = str(field.get("name") or "")
             if name.endswith(CONTRACT_OPTION_SUFFIX):
-                action = html.unescape(str(form["action"]))
+                action = same_origin(html.unescape(str(form["action"])))
                 if not action:
                     raise FormatError("the contract form has no action")
                 return ContractSelection(action=action, fields={name: contract_id})
@@ -218,9 +246,10 @@ class SearchForm:
 def consumption_search_form(page: str) -> SearchForm:
     """Form action and portlet instance of the consumption search form."""
     for form in _form_inputs(page):
-        action = html.unescape(str(form["action"]))
-        if "buscarForm" not in action:
+        raw_action = html.unescape(str(form["action"]))
+        if "buscarForm" not in raw_action:
             continue
+        action = same_origin(raw_action)
         match = re.search(r"[?&]p_p_id=([^&]+)", action)
         if not match:
             raise FormatError("the consumption search form has no portlet id")
