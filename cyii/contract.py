@@ -21,8 +21,13 @@ NO_DATA = "no_data"
 USAGE = "usage"
 AMBIGUOUS_CONTRACT = "ambiguous_contract"
 SESSION_EXPIRED = "session_expired"
+CDP_UNAVAILABLE = "cdp_unavailable"
 UNEXPECTED_FORMAT = "unexpected_format"
 RATE_LIMITED = "rate_limited"
+
+CDP_HINT = (
+    "abre Chrome con --remote-debugging-port=9222 y la sesión del portal iniciada"
+)
 
 CAPTURE_HINT = (
     "captura una cookie nueva del navegador y ejecuta: pbpaste | cyii auth set"
@@ -35,6 +40,7 @@ DEFAULTS = {
     USAGE: (False, None),
     AMBIGUOUS_CONTRACT: (False, "Indica el contrato con --contract ID"),
     SESSION_EXPIRED: (False, CAPTURE_HINT),
+    CDP_UNAVAILABLE: (False, CDP_HINT),
     UNEXPECTED_FORMAT: (False, None),
     RATE_LIMITED: (True, "Espera 30 s y reintenta"),
 }

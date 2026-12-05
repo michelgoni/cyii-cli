@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import __version__, auth, config, contract, portal, reports, store, sync
+from . import __version__, auth, cdp, config, contract, portal, reports, store, sync
 from .consumption import FetchError, ParseError, RangeError
 from .http import Response, Transport, fetch
 
@@ -69,6 +69,10 @@ La cookie, en cuatro pasos (una vez, en el navegador)
        pbpaste | cyii auth set
        cyii auth status
 
+  Si no quieres copiar nada, abre Chrome con --remote-debugging-port=9222 (o usa
+  el que ya conduce un agente) y ejecuta cyii auth grab: lee las cookies del
+  portal, las valida y las guarda, y nunca imprime su valor.
+
   auth set valida la cookie contra el portal antes de guardarla: si no abre la
   zona privada, no escribe nada y sale con 3. La sesión caduca por inactividad,
   no por reloj: unos 70 minutos sin usarla y deja de valer. Con el keepalive de
@@ -93,7 +97,7 @@ Si faltan días
   "s/d" y leaks devuelve "insufficient". Un hueco no es un fallo del CLI.
 
 Los comandos
-  cyii auth       sesión: status comprueba y set guarda la cookie
+  cyii auth       sesión: status, set (cookie a mano), grab (cookie de Chrome)
   cyii sync       archiva contratos, consumo y facturas nuevas
   cyii audit      factura frente a consumo medido
   cyii leaks      detección de fugas
@@ -290,20 +294,8 @@ def cmd_auth_status(args: argparse.Namespace) -> int:
     return EXIT_ERROR
 
 
-def cmd_auth_set(args: argparse.Namespace) -> int:
-    if sys.stdin.isatty():
-        _error(
-            "auth set lee la cookie de stdin (nunca por argumento); usa: pbpaste | cyii auth set",
-            contract.USAGE,
-        )
-        return EXIT_USAGE
-
-    try:
-        session = auth.parse_session_payload(sys.stdin.read())
-    except auth.SessionMalformed as exc:
-        _error(f"entrada no reconocida: {exc}", contract.USAGE)
-        return EXIT_USAGE
-
+def _store_validated_session(session, as_json: bool, extra=None) -> int:
+    """Validate a captured session against the portal and save it only if it opens."""
     result = auth.validate_session(session, retry_delay=RETRY_PAUSE_SECONDS)
     if result.status == auth.STATUS_EXPIRED:
         _error(
@@ -327,11 +319,56 @@ def cmd_auth_set(args: argparse.Namespace) -> int:
         _error(f"no se pudo guardar la sesión: {exc}")
         return EXIT_ERROR
 
-    if args.as_json:
-        _emit_success({"saved": True, "path": str(path)})
+    payload = {"saved": True, "path": str(path)}
+    payload.update(extra or {})
+    if as_json:
+        _emit_success(payload)
     else:
         print(f"sesión guardada en {path}")
     return EXIT_OK
+
+
+def cmd_auth_set(args: argparse.Namespace) -> int:
+    if sys.stdin.isatty():
+        _error(
+            "auth set lee la cookie de stdin (nunca por argumento); usa: pbpaste | cyii auth set",
+            contract.USAGE,
+        )
+        return EXIT_USAGE
+
+    try:
+        session = auth.parse_session_payload(sys.stdin.read())
+    except auth.SessionMalformed as exc:
+        _error(f"entrada no reconocida: {exc}", contract.USAGE)
+        return EXIT_USAGE
+
+    return _store_validated_session(session, args.as_json)
+
+
+def cmd_auth_grab(args: argparse.Namespace) -> int:
+    try:
+        grabbed = cdp.grab(args.cdp)
+    except cdp.CdpNoSession as exc:
+        _error(
+            f"{exc}; inicia sesión en el portal en ese Chrome y reintenta",
+            contract.SESSION_EXPIRED,
+            human_fix="inicia sesión en el portal en ese Chrome y ejecuta: cyii auth grab",
+        )
+        return EXIT_SESSION
+    except cdp.CdpError as exc:
+        _error(str(exc), contract.CDP_UNAVAILABLE)
+        return EXIT_ERROR
+
+    session = auth.Session(
+        cookies=grabbed.cookies,
+        user_agent=grabbed.user_agent or config.DEFAULT_UA,
+        captured_at=auth.now_iso(),
+    )
+    return _store_validated_session(
+        session,
+        args.as_json,
+        extra={"cookies": len(grabbed.cookies), "target": grabbed.target_url},
+    )
 
 
 def cmd_debug_dump(args: argparse.Namespace) -> int:
@@ -781,6 +818,7 @@ def cmd_contract_alias(args: argparse.Namespace) -> int:
 
 
 INSTRUCT_FLOWS = [
+    "auth grab: lee la cookie de un Chrome con --remote-debugging-port y la valida; no hay que copiar nada",
     "auth set: una persona captura la cookie del navegador; es el único paso que no puede hacer un agente",
     "sync: archiva contratos, consumo y facturas; necesita la cookie y red",
     "consumption: suma el consumo de un rango sin red, con la media y los huecos",
@@ -790,7 +828,7 @@ INSTRUCT_FLOWS = [
 
 INSTRUCT_RULES = [
     "El CLI es de solo lectura contra el portal: no paga, no tramita y no comunica lecturas.",
-    "Nunca imprimas una cookie ni la pegues en el chat: auth set la lee de stdin.",
+    "Nunca imprimas una cookie ni la pegues en el chat: auth set la lee de stdin y auth grab de Chrome.",
     "Con exit 3 el type es session_expired: pide a la persona una cookie nueva, no reintentes.",
     "Con retryable true, espera 30 s y reintenta una vez.",
     "Sin archivo, el type es no_data: ejecuta cyii sync primero.",
@@ -912,8 +950,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="gestiona la sesión del portal",
         description=(
             "Gestiona la sesión del portal: status dice si la cookie guardada sigue "
-            "viva y set guarda una cookie capturada del navegador. El CLI no pide "
-            "nunca la contraseña."
+            "viva, set guarda una cookie capturada del navegador y grab la lee de un "
+            "Chrome con el depurador abierto. El CLI no pide nunca la contraseña."
         ),
     )
     auth_commands = auth_parser.add_subparsers(dest="auth_command")
@@ -944,6 +982,25 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     set_parser.set_defaults(func=cmd_auth_set)
+
+    grab_parser = auth_commands.add_parser(
+        "grab",
+        parents=[common],
+        help="lee la cookie de un Chrome con el depurador abierto",
+        description=(
+            "Pide a un Chrome abierto con --remote-debugging-port las cookies del "
+            "portal, las valida contra la zona privada y las guarda, sin copiar la "
+            "cabecera a mano. Nunca imprime el valor de la cookie."
+        ),
+    )
+    grab_parser.add_argument(
+        "--cdp",
+        default=cdp.DEFAULT_CDP_URL,
+        metavar="URL",
+        help="endpoint del depurador de Chrome (por defecto %s)"
+        % cdp.DEFAULT_CDP_URL,
+    )
+    grab_parser.set_defaults(func=cmd_auth_grab)
 
     debug_parser = commands.add_parser(
         "debug",
