@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
-from .http import fetch
+from .http import HttpError, fetch
 
 DEFAULT_CDP_URL = "http://127.0.0.1:9222"
 PORTAL_DOMAIN = "canaldeisabelsegunda.es"
@@ -56,7 +56,7 @@ def _http_json(url: str, timeout: float):
     """GET one of Chrome's JSON endpoints."""
     try:
         response = fetch(url, timeout=timeout, follow_redirects=False)
-    except OSError as exc:
+    except (OSError, HttpError) as exc:
         raise CdpError(
             "no hay un Chrome accesible en ese puerto (%s)" % type(exc).__name__
         ) from None
