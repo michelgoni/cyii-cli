@@ -288,18 +288,91 @@ portal.
 
 ## Para agentes
 
-`cyii instruct --json` publica el mapa completo del CLI —comandos, opciones,
-tipos de error, el flujo y las reglas— generado desde el propio parser, así que
-no puede quedarse atrás de `--help`. Es la primera llamada que debería hacer un
-agente: unos 4 KB, sin sesión y sin tocar la base de datos.
+Si eres un agente, esto es lo que necesitas y nada más.
 
-El repo incluye además [`SKILL.md`](SKILL.md), una skill que le dice al agente
-cuándo usar `cyii` y cuáles son los límites. OpenCode y los clientes que leen
-skills la cargan sola.
+### Instalar y descubrir
 
-El límite que ningún agente salva: `cyii sync` necesita una cookie que solo una
-persona puede capturar del navegador. `audit`, `leaks` y el resto funcionan
-sobre el archivo, sin humano y sin red.
+```bash
+pipx install "git+https://github.com/michelgoni/cyii-cli@v0.4.0"   # versión fijada
+cyii --version          # cyii 0.4.0
+cyii instruct --json    # el mapa: comandos, opciones, errores, flujos y reglas
+```
+
+`instruct` se genera desde el propio parser, así que no puede quedarse atrás de
+`--help`. Es la primera llamada: unos 5 KB, sin sesión, sin red y sin tocar la
+base. No deduzcas opciones de este README, están ahí.
+
+Para que el agente la descubra sola, copia la skill a su directorio:
+
+```bash
+mkdir -p ~/.hermes/skills/cyii && cp SKILL.md ~/.hermes/skills/cyii/SKILL.md
+```
+
+En OpenCode y los clientes que leen `.agents/`, el repo ya trae
+`.agents/skills/cyii/SKILL.md` apuntando al mismo fichero.
+
+### El contrato
+
+Con `--json`, stdout lleva **un único objeto** y la prosa va a stderr. El JSON
+es estable; la tabla en texto no.
+
+```json
+{"ok": true,  "data": {...}}
+{"ok": false, "error": {"type": "...", "message": "...", "retryable": false, "human_fix": null}}
+```
+
+Qué hacer con cada fallo:
+
+| exit | `error.type` | Acción |
+|---|---|---|
+| 1 | `internal` | parar y contar el fallo |
+| 1 | `no_data` | ejecutar `cyii sync` |
+| 1 | `cdp_unavailable` | arrancar Chrome con `--remote-debugging-port` o usar `auth set` |
+| 2 | `usage`, `ambiguous_contract` | corregir argumentos, o elegir con `--contract ID` |
+| 3 | `session_expired` | **no reintentar**: pedir una cookie nueva |
+| 4 | `unexpected_format` | el portal cambió: contarlo, no improvisar selectores |
+| 5 | `rate_limited` | esperar 30 s y reintentar una vez |
+
+`retryable` dice si el reintento tiene sentido. `human_fix` dice qué hacer si hay
+una persona delante. Los códigos de salida están explicados abajo.
+
+### La sesión, el único paso humano
+
+```bash
+cyii auth grab --cdp http://127.0.0.1:9222   # si el agente conduce Chrome
+pbpaste | cyii auth set                       # la persona, desde su navegador
+```
+
+Las dos validan la cookie contra la zona privada antes de guardarla. **Nunca
+imprimas, pidas ni pegues una cookie en el chat**, ni su valor en un log o en un
+commit. `cyii auth status --quiet` es el chequeo sano: 0 viva, 3 caducada; cada
+10 minutos la mantiene viva, y tras caducar no se recupera sola.
+
+Sin sesión, `consumption`, `audit`, `leaks` y `contract` siguen funcionando
+sobre el archivo. Solo `sync`, `auth` y `debug` salen a internet.
+
+### Leer los resultados
+
+`ok: true` significa que el comando corrió, **no** que los datos estén completos.
+`audit` con `complete: false` o `days_measured: 0` es una factura sin verificar;
+`leaks` con `data: []` es comprobado y limpio, y con `insufficient: true` es "no
+se pudo juzgar"; `consumption` con `complete: false` da un total mínimo. Los JSON
+de `audit` y `leaks` llevan el número de contrato: resume con el alias
+(`cyii contract alias casa`), no reproduzcas la salida cruda.
+
+### Reglas duras
+
+- Solo lectura: no paga, no tramita, no comunica lecturas, no cambia contratos.
+- 1 petición por segundo y 20 por minuto, ya aplicado en el cliente. No lo
+  esquives con paralelismo.
+- Todo enlace que sale del HTML del portal se valida same-origin antes de mandar
+  la cookie. Un enlace externo hace que `sync` salga con 4: se reporta, no se
+  arregla a mano.
+- No desactives la verificación TLS; el intermedio que el portal no envía viaja
+  dentro del paquete.
+
+[`AGENTS.md`](AGENTS.md) guarda las reglas de desarrollo y [`SKILL.md`](SKILL.md)
+el cuándo usarlo.
 
 ## Códigos de salida
 
