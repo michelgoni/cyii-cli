@@ -83,14 +83,20 @@ Si prefieres no tocar DevTools, arranca Chrome con el depurador abierto y deja
 que el CLI lea la cookie por el protocolo de DevTools:
 
 ```bash
-google-chrome --remote-debugging-port=9222    # con la sesión del portal abierta
-cyii auth grab                                # --cdp URL si el puerto es otro
+# macOS: cierra Chrome del todo antes, o el flag se ignora
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=9222
+
+# Linux
+google-chrome --remote-debugging-port=9222
+
+cyii auth grab          # --cdp URL si el puerto es otro
 ```
 
-`grab` pide a Chrome las cookies del dominio del portal, se queda solo con las
-suyas, las valida contra la zona privada y las guarda igual que `auth set`. Nunca
-imprime su valor, y si ese Chrome no tiene sesión sale con 3 sin escribir nada.
-Es el camino que usan los agentes que ya conducen un navegador.
+Ese Chrome tiene que ser el que tiene la sesión del portal abierta. `grab` pide
+las cookies del dominio del portal, se queda solo con las suyas, las valida
+contra la zona privada y las guarda igual que `auth set`. Nunca imprime su
+valor, y si ese Chrome no tiene sesión sale con 3 sin escribir nada. Es el
+camino que usan los agentes que ya conducen un navegador.
 
 La sesión se guarda en `~/Library/Application Support/cyii/session.json` con
 permisos `0600` (en Linux, `~/.config/cyii/`).
