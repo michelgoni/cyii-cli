@@ -31,10 +31,14 @@ stdout, con `ok` y `data` o `error`). La tabla en texto puede cambiar; el JSON n
 
 ## El único paso humano
 
-`cyii auth set` lee una cookie de sesión de stdin; la cookie sale de Chrome. Un
-agente no puede capturarla. **Nunca pidas la cookie en el chat ni la pegues**:
-pide a la persona que la capture y ejecute `pbpaste | cyii auth set` en su
-terminal.
+Con un Chrome abierto con `--remote-debugging-port` y la sesión del portal
+iniciada, `cyii auth grab` lee las cookies del dominio, las valida y las guarda
+sin copiar nada. Es la vía preferida para un agente que ya conduce un navegador.
+
+Sin depurador, `cyii auth set` lee una cookie de sesión de stdin; la cookie sale
+de Chrome. Un agente no puede capturarla. **Nunca pidas la cookie en el chat ni
+la pegues**: pide a la persona que la capture y ejecute `pbpaste | cyii auth set`
+en su terminal.
 
 Con exit 3 (`type: session_expired`) no reintentes: pide una cookie nueva.
 
@@ -75,6 +79,7 @@ persona.
 |---|---|---|
 | `no_data` | 1 | ejecutar `cyii sync` |
 | `session_expired` | 3 | pedir a la persona una cookie nueva |
+| `cdp_unavailable` | 1 | abrir Chrome con `--remote-debugging-port` y la sesión iniciada |
 | `rate_limited` | 5 | esperar 30 s y reintentar una vez |
 | `unexpected_format` | 4 | contarlo: el portal cambió |
 | `usage` | 2 | corregir los argumentos |

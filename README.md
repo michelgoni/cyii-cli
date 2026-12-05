@@ -77,6 +77,21 @@ La primera orden valida la cookie contra el portal **antes** de guardarla: si no
 abre la zona privada, no escribe nada y sale con código 3. La segunda responde
 `sesión válida`.
 
+### Sin copiar nada: `auth grab`
+
+Si prefieres no tocar DevTools, arranca Chrome con el depurador abierto y deja
+que el CLI lea la cookie por el protocolo de DevTools:
+
+```bash
+google-chrome --remote-debugging-port=9222    # con la sesión del portal abierta
+cyii auth grab                                # --cdp URL si el puerto es otro
+```
+
+`grab` pide a Chrome las cookies del dominio del portal, se queda solo con las
+suyas, las valida contra la zona privada y las guarda igual que `auth set`. Nunca
+imprime su valor, y si ese Chrome no tiene sesión sale con 3 sin escribir nada.
+Es el camino que usan los agentes que ya conducen un navegador.
+
 La sesión se guarda en `~/Library/Application Support/cyii/session.json` con
 permisos `0600` (en Linux, `~/.config/cyii/`).
 
@@ -96,6 +111,7 @@ legible por máquina. Ver [Para scripts y agentes](#para-scripts-y-agentes).
 | `cyii guide` | Explica el CLI entero sin conexión: qué hace, la cookie en cuatro pasos, el flujo y los códigos de salida. |
 | `cyii auth status [--quiet]` | Dice si la cookie guardada sigue viva (`--quiet`: calla si está bien). |
 | `cyii auth set` | Lee una cookie de stdin, la valida y la guarda. |
+| `cyii auth grab [--cdp URL]` | Lee la cookie de un Chrome con el depurador abierto, la valida y la guarda. |
 | `cyii sync [--days N] [--json] [--quiet] [--force]` | Archiva contratos, los últimos `N` días de consumo (2 por defecto) y las facturas nuevas. |
 | `cyii consumption [--days N] [--contract ID\|ALIAS] [--breakdown] [--json]` | Suma el consumo archivado de los últimos `N` días (30 por defecto). Sin red. |
 | `cyii audit [--contract ID] [--json]` | Compara cada factura con el consumo medido de su periodo. |
@@ -258,6 +274,12 @@ tres días (antes el consumo de la mañana quedaba congelado para siempre), y
 0.3.0 añade `cyii consumption`, el comando que faltaba para preguntar cuánto
 se ha consumido en un rango sin abrir la base a mano.
 
+0.4.0 añade `cyii auth grab`, que lee la cookie de un Chrome con el depurador
+abierto y la valida sin copiar cabeceras a mano, y cierra el único agujero con
+impacto serio de la auditoría: las URLs que salen del HTML del portal (CSV, PDF
+y `action` de los formularios) solo se siguen si son `https` en el dominio del
+portal.
+
 ## Para agentes
 
 `cyii instruct --json` publica el mapa completo del CLI —comandos, opciones,
@@ -290,6 +312,9 @@ Pensados para scripts:
 
 - El CLI habla **solo** con `oficinavirtual.canaldeisabelsegunda.es`. No hay
   telemetría, ni analítica, ni servicios de terceros.
+- Todo enlace que sale del HTML del portal se valida antes de usarlo: solo se
+  sigue si es `https` en el dominio del portal. Un enlace externo aborta con
+  código 4 en vez de mandarle la cookie de la sesión.
 - **No se guarda tu contraseña**: no se pide en ningún momento.
 - La cookie vive en tu disco con permisos `0600`; el histórico y los PDF, en
   `~/cyii-data/`. Nada sale de tu máquina.
