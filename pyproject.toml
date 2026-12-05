@@ -1,6 +1,6 @@
 [project]
 name = "cyii-cli"
-version = "0.3.0"
+version = "0.4.0"
 description = "Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II"
 readme = "README.md"
 requires-python = ">=3.9"
