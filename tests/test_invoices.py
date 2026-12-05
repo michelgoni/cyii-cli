@@ -129,6 +129,22 @@ def test_relative_pdf_links_are_resolved_against_the_portal():
     assert invoice.pdf_url == portal.BASE_URL + "/group/ovir/factura?p_auth=X"
 
 
+def test_pdf_link_outside_the_portal_is_refused():
+    page = _page(
+        [
+            (
+                ["999999999", "03/03/2027", "21,45 &euro;", "8 m<sup>3</sup>", "204 m",
+                 "270000000010", "C", "01/01/2027 - 02/03/2027",
+                 "DIFERENCIA DE ÍNDICES", "Pagada"],
+                "https://evil.example/factura.pdf",
+            )
+        ]
+    )
+
+    with pytest.raises(portal.FormatError):
+        parse_invoices(page)
+
+
 def test_columns_are_matched_by_header_name_not_position():
     header = ["FACTURA", "PERIODO FACTURADO", "FECHA", "IMPORTE", "CONSUMO",
               "CONTRATO", "CÁLCULO", "ESTADO"]

@@ -221,3 +221,70 @@ def test_consumption_search_form_carries_every_current_value():
 def test_consumption_search_form_raises_when_missing():
     with pytest.raises(portal.FormatError):
         portal.consumption_search_form("<html><body>sin formulario</body></html>")
+
+
+def test_same_origin_accepts_the_portal_and_relative_paths():
+    relative = "/group/ovir/consumo?x=1"
+    absolute = portal.BASE_URL + relative
+
+    assert portal.same_origin(relative) == absolute
+    assert portal.same_origin(absolute) == absolute
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://evil.example/x",
+        "//evil.example/x",
+        "http://oficinavirtual.canaldeisabelsegunda.es/x",
+        "https://oficinavirtual.canaldeisabelsegunda.es.evil.example/x",
+        "https://oficinavirtual.canaldeisabelsegunda.es:8443/x",
+    ],
+)
+def test_same_origin_refuses_anything_off_the_portal(link):
+    with pytest.raises(portal.FormatError):
+        portal.same_origin(link)
+
+
+def test_same_origin_refuses_an_empty_link():
+    with pytest.raises(portal.FormatError):
+        portal.same_origin("   ")
+
+
+def test_export_link_outside_the_portal_is_refused():
+    page = (
+        '<a href="https://evil.example/x?p_p_resource_id=%2Ftelelecturas%2Fexport-csv">'
+        "CSV</a>"
+    )
+
+    with pytest.raises(portal.FormatError):
+        portal.find_export_csv_url(page)
+
+
+def test_scheme_relative_export_link_is_refused():
+    page = '<a href="//evil.example/x?p_p_resource_id=%2Ftelelecturas%2Fexport-csv">CSV</a>'
+
+    with pytest.raises(portal.FormatError):
+        portal.find_export_csv_url(page)
+
+
+def test_contract_form_pointing_outside_the_portal_is_refused():
+    page = (
+        '<form id="x_contratoForm" action="https://evil.example/post" method="post">'
+        '<input value="999999999" type="radio" name="x_contractOption">'
+        "</form>"
+    )
+
+    with pytest.raises(portal.FormatError):
+        portal.select_contract(page, "999999999")
+
+
+def test_search_form_pointing_outside_the_portal_is_refused():
+    page = (
+        '<form id="x" action="https://evil.example/buscarForm?p_p_id=abc" method="post">'
+        '<input name="x_fechaDesde" value="2027-01-01">'
+        "</form>"
+    )
+
+    with pytest.raises(portal.FormatError):
+        portal.consumption_search_form(page)
