@@ -101,11 +101,17 @@ camino que usan los agentes que ya conducen un navegador.
 La sesión se guarda en `~/Library/Application Support/cyii/session.json` con
 permisos `0600` (en Linux, `~/.config/cyii/`).
 
-**La sesión caduca por inactividad, no por reloj.** Medido en un Mac real: unos
-70 minutos sin usar la sesión y la cookie deja de abrir la zona privada, aunque
-la hayas capturado un rato antes. `auth status` te dice si la que tienes sigue
-viva. Con el keepalive instalado (más abajo) la sesión se mantiene mientras el
-Mac esté despierto; sin él, captura una nueva antes de cada `sync`.
+**La sesión tiene tope, y tocarla no la alarga.** Medido el 2026-12-10 con el
+navegador real cargando la zona privada cada 10 minutos: viva a las 09:40,
+09:50, 10:00, 10:10 y 10:20, y caída a las 10:30. Son 45-50 minutos de vida con
+cinco pings correctos dentro, así que ni el ping ni la navegación cuentan como
+actividad: el portal cierra la sesión por su cuenta. La pauta que funciona es
+capturar y usar en el mismo rato. `auth status` dice si la que tienes sigue viva.
+
+Como el portal publica con horas de retraso, **un login al día basta** para que
+el archivo diario no tenga agujeros: lo de ayer llega completo con el login de
+hoy. Las últimas horas del propio día son lo único que queda a medias, y lo
+arregla el login siguiente.
 
 ## Comandos
 
@@ -352,8 +358,8 @@ pbpaste | cyii auth set                       # la persona, desde su navegador
 
 Las dos validan la cookie contra la zona privada antes de guardarla. **Nunca
 imprimas, pidas ni pegues una cookie en el chat**, ni su valor en un log o en un
-commit. `cyii auth status --quiet` es el chequeo sano: 0 viva, 3 caducada; cada
-10 minutos la mantiene viva, y tras caducar no se recupera sola.
+commit. `cyii auth status --quiet` es el chequeo sano: 0 viva, 3 caducada; un
+ping **no** la mantiene viva y tras caducar no se recupera sola.
 
 Sin sesión, `consumption`, `audit`, `leaks` y `contract` siguen funcionando
 sobre el archivo. Solo `sync`, `auth` y `debug` salen a internet.
@@ -426,21 +432,28 @@ Corre a las 9:17 y deja la salida en `~/cyii-data/sync.log` y los errores en
 porque macOS no deja que launchd lea dentro de `~/Documents`, `~/Desktop` ni
 `~/Downloads`: si lo apuntas al checkout, falla con "Operation not permitted".
 
-Solo tiene sentido si tu sesión aguanta la noche. Si caduca, el `sync` sale con
-código 3 sin archivar nada: en ese caso, lanza `cyii sync` a mano después de
-iniciar sesión. El repo **no instala** el LaunchAgent: copiarlo y darlo de alta
-es el paso de arriba.
+Con el tope medido de ~50 minutos, un job a hora fija solo funciona si la sesión
+se inició esa misma mañana: a las 9:17 con una sesión de ayer, el `sync` sale con
+código 3 sin archivar nada. Si quieres que se sincronice solo, lo que funciona es
+un vigilante que compruebe si hay sesión y capture en ese momento, no un reloj
+que dispare a ciegas. El repo **no instala** el LaunchAgent: copiarlo y darlo de
+alta es el paso de arriba.
 
-### Mantener la sesión viva (opcional)
+### Mantener la sesión viva: no funciona
 
-La cookie no caduca por reloj: caduca por **inactividad**. Medido en un Mac
-real, tras unos 70 minutos sin usar la sesión ya no abre la zona privada.
+Durante un tiempo este README dijo que la cookie caducaba por **inactividad** a
+los ~70 minutos y que un ping cada 10 la reseteaba. Medido el 2026-12-10 con el
+navegador real cargando la zona privada cada 10 minutos, no es así: sesión viva
+a las 09:40, 09:50, 10:00, 10:10 y 10:20, y muerta a las 10:30. Cinco pings
+correctos dentro y la sesión se cerró igual, así que hay un tope del portal y el
+toque no cuenta como actividad.
 
-`launchd/local.cyii.keepalive.plist` lanza `cyii auth status --quiet` cada 10
-minutos para que ese contador no llegue a cero. Medido el 2026-12-01: 30 pings
-en 5 horas, todos con código 0, y la sesión seguía viva al final, mientras la
-misma cookie sin tocarla moría en ~70 minutos. Queda demostrado que es un
-timeout por inactividad y que un ping lo resetea.
+`launchd/local.cyii.keepalive.plist` sigue en el repo por si alguien quiere
+medirlo en su entorno, pero con estos datos no lo recomendamos: son 144
+peticiones al día al portal para alargar una sesión que se cierra de todas
+formas. Lo que sí funciona es iniciar sesión y hacer `sync` en el mismo rato; un
+login al día deja el archivo diario completo, porque el portal publica con horas
+de retraso.
 
 ```bash
 BIN="$(command -v cyii)"
@@ -462,19 +475,18 @@ sesión caduca igual y toca capturar otra cookie. Los fallos quedan en
 
 Tres límites que conviene tener claros:
 
-- son 144 peticiones al día al portal: modestas, pero constantes. El ritmo sigue
-  muy por debajo del límite del portal;
+- son 144 peticiones al día al portal para nada: el ritmo está muy por debajo
+  del límite, pero no compran un minuto más de sesión;
 - el binario que ejecuta launchd es una **foto** del instalado con `pipx`: si
   cambias el código, `pipx reinstall cyii-cli` para actualizarlo;
-- si la sesión muere (por ejemplo tras dormir el Mac más de una hora), el job
-  **sigue ejecutándose y fallando con código 3** cada 10 minutos: no puede
-  recuperarla, solo evitar que caduque. Se arregla solo en cuanto capturas una
-  cookie nueva, sin recargar el LaunchAgent; hasta entonces, esos pings son
-  tráfico inútil al portal;
+- si la sesión muere, el job **sigue ejecutándose y fallando con código 3** cada
+  10 minutos: no puede recuperarla ni evita que caduque (ver la medición de
+  arriba). Se arregla solo en cuanto capturas una cookie nueva, sin recargar el
+  LaunchAgent; hasta entonces, esos pings son tráfico inútil al portal;
 - esto es el techo, no un puente: el portal **no ofrece "Recordarme"**
   (comprobado: el login no tiene ni una casilla ni un parámetro de sesión
-  persistente) y la cookie no se puede renovar sin navegador. Tras dormir más de
-  una hora, toca capturar otra.
+  persistente) y la cookie no se puede renovar sin navegador. Pasados esos ~50
+  minutos, toca capturar otra.
 
 ## Desinstalar y borrar los datos
 
