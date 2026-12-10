@@ -64,8 +64,11 @@ dos validan antes de escribir: si no abren, no guardan nada y salen con 3.
 
 - **Nunca imprimas, pidas ni pegues una cookie en el chat**, ni su valor en un
   log o en un commit.
-- `cyii auth status --quiet` es el chequeo sano: 0 viva, 3 caducada. Un ping
-  cada 10 minutos la mantiene viva; tras caducar no se recupera sola.
+- `cyii auth status --quiet` es el chequeo sano: 0 viva, 3 caducada. Tras
+  caducar no se recupera sola, y **un ping no la mantiene**: medido el
+  2026-12-10, 45-50 minutos de vida con un toque cada 10 minutos dentro.
+  Captura y usa en el mismo rato; un login al día deja el archivo completo
+  porque el portal publica con horas de retraso.
 - `consumption`, `audit`, `leaks`, `contract` y `export` no usan red. Solo
   `sync`, `auth` y `debug` salen a internet.
 
