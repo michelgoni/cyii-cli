@@ -1,6 +1,6 @@
 [project]
 name = "cyii-cli"
-version = "0.5.0"
+dynamic = ["version"]
 description = "Archiva consumo y facturas de la Oficina Virtual del Canal de Isabel II"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -11,6 +11,10 @@ cyii = "cyii.cli:main"
 
 [tool.setuptools]
 packages = ["cyii", "cyii.certs"]
+
+[tool.setuptools.dynamic]
+# The version lives in cyii/__init__.py, never here: one place to bump.
+version = { attr = "cyii.__version__" }
 
 [tool.setuptools.package-data]
 "cyii.certs" = ["*.pem"]
