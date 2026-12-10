@@ -286,7 +286,7 @@ impacto serio de la auditoría: las URLs que salen del HTML del portal (CSV, PDF
 y `action` de los formularios) solo se siguen si son `https` en el dominio del
 portal.
 
-Sin publicar: `sync` sigue la rotación de cookies. El portal emite a veces un
+0.5.0 sigue la rotación de cookies. El portal emite a veces un
 `Set-Cookie` con un `JSESSIONID` nuevo y el cliente lo tiraba, así que la copia
 en disco quedaba muerta mientras la sesión del servidor seguía viva; se veía
 igual que una sesión caducada. Ahora el transporte cambia al valor nuevo en
@@ -300,8 +300,8 @@ Si eres un agente, esto es lo que necesitas y nada más.
 ### Instalar y descubrir
 
 ```bash
-pipx install "git+https://github.com/michelgoni/cyii-cli@v0.4.0"   # versión fijada
-cyii --version          # cyii 0.4.0
+pipx install "git+https://github.com/michelgoni/cyii-cli@v0.5.0"   # versión fijada
+cyii --version          # cyii 0.5.0
 cyii instruct --json    # el mapa: comandos, opciones, errores, flujos y reglas
 ```
 
