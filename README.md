@@ -300,8 +300,8 @@ Si eres un agente, esto es lo que necesitas y nada más.
 ### Instalar y descubrir
 
 ```bash
-pipx install "git+https://github.com/michelgoni/cyii-cli@v0.4.0"   # versión fijada
-cyii --version          # cyii 0.4.0
+pipx install "git+https://github.com/michelgoni/cyii-cli@v0.5.0"   # versión fijada
+cyii --version          # cyii 0.5.0
 cyii instruct --json    # el mapa: comandos, opciones, errores, flujos y reglas
 ```
 
