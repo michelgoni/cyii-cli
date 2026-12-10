@@ -440,7 +440,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
     if session is None:
         return code
 
-    transport = Transport(session.cookies, session.user_agent)
+    def _persist_rotated(cookies: dict) -> None:
+        auth.apply_rotated(session, cookies)
+
+    transport = Transport(
+        session.cookies,
+        session.user_agent,
+        on_cookies=_persist_rotated,
+    )
     try:
         conn = store.connect(config.db_path())
     except (store.SchemaError, sqlite3.Error) as exc:

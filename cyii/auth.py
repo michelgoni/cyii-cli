@@ -9,7 +9,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, List, Optional
 
 from . import config, portal
 from .http import HttpError, Response, fetch
@@ -157,6 +157,30 @@ def save_session(session: Session, path: Optional[Path] = None) -> Path:
 
     os.chmod(target, config.FILE_MODE)
     return target
+
+
+def apply_rotated(
+    session: Session, cookies: Dict[str, str], path: Optional[Path] = None
+) -> List[str]:
+    """Persist the cookies the portal handed out during a request.
+
+    The portal rotates its session id on some responses. A run that keeps the
+    captured value works until the server stops honouring it, which looks
+    exactly like an expired session; following the rotation is the difference
+    between "log in again" and "keep going". Names are returned so the caller
+    can report what changed without printing any value.
+    """
+    changed: List[str] = []
+    for name, value in cookies.items():
+        if not name:
+            continue
+        _check_cookie_text(name, value)
+        if session.cookies.get(name) != value:
+            session.cookies[name] = value
+            changed.append(name)
+    if changed:
+        save_session(session, path)
+    return changed
 
 
 def load_session(path: Optional[Path] = None) -> Session:

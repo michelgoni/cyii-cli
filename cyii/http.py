@@ -14,9 +14,9 @@ from collections import deque
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Union
+from typing import Callable, Dict, List, Mapping, Optional, Union
 
 CERT_PATH = Path(__file__).resolve().parent / "certs" / "sectigo_ov_r36.pem"
 SYSTEM_CA_FILES = (
@@ -42,6 +42,9 @@ class Response:
     url: str
     headers: Dict[str, str]
     body: bytes
+    #: Every ``Set-Cookie`` header, unjoined. Flattening them into ``headers``
+    #: would merge several cookies into one string and lose which is which.
+    set_cookies: List[str] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -100,7 +103,33 @@ def _build_opener(follow_redirects: bool) -> urllib.request.OpenerDirector:
 
 def _to_response(url: str, status: int, headers, body: bytes) -> Response:
     flat = {str(key).lower(): str(value) for key, value in (headers.items() if headers else [])}
-    return Response(status=status, url=url, headers=flat, body=body)
+    raw = headers.get_all("Set-Cookie") if hasattr(headers, "get_all") else None
+    return Response(
+        status=status,
+        url=url,
+        headers=flat,
+        body=body,
+        set_cookies=[str(value) for value in (raw or [])],
+    )
+
+
+def parse_set_cookies(raw_values: List[str]) -> Dict[str, str]:
+    """``name=value`` pairs from ``Set-Cookie`` headers, dropping the attributes.
+
+    Only the pair before the first ``;`` is the cookie itself; ``Path``,
+    ``Expires`` and friends are attributes, and ``Expires`` carries commas, so
+    the header has to be split on ``;`` and never on ``,``.
+    """
+    cookies: Dict[str, str] = {}
+    for raw in raw_values:
+        pair = str(raw).split(";", 1)[0]
+        if "=" not in pair:
+            continue
+        name, _, value = pair.partition("=")
+        name, value = name.strip(), value.strip().strip('"')
+        if name:
+            cookies[name] = value
+    return cookies
 
 
 def _is_retryable(exc: BaseException) -> bool:
@@ -168,11 +197,13 @@ class Transport:
         *,
         min_interval: float = RATE_LIMIT_SECONDS,
         max_per_minute: int = REQUESTS_PER_MINUTE,
+        on_cookies: Optional[Callable[[Dict[str, str]], None]] = None,
     ) -> None:
         self._cookies = dict(cookies)
         self._headers = {"User-Agent": user_agent}
         self._min_interval = min_interval
         self._max_per_minute = max_per_minute
+        self._on_cookies = on_cookies
         self._last_call = 0.0
         self._recent = deque()
 
@@ -220,7 +251,7 @@ class Transport:
             time.sleep(self._min_interval - elapsed)
         self._wait_for_minute_slot()
         try:
-            return fetch(
+            response = fetch(
                 url,
                 cookies=self._cookies,
                 method=method,
@@ -230,3 +261,13 @@ class Transport:
             )
         finally:
             self._last_call = time.monotonic()
+
+        rotated = parse_set_cookies(response.set_cookies)
+        if rotated:
+            # Keep using the new values for the rest of the run, and let the
+            # caller persist them: the portal hands out a fresh session id on
+            # some responses, and the file on disk goes stale without this.
+            self._cookies.update(rotated)
+            if self._on_cookies is not None:
+                self._on_cookies(rotated)
+        return response
