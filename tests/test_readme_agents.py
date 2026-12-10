@@ -17,7 +17,8 @@ from cyii import cli, contract
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 README = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-SECTION = README.split("## Para agentes", 1)[1].split("## Códigos de salida", 1)[0]
+HEADING = "## Uso desde un agente"
+SECTION = README.split(HEADING, 1)[1].split("## Códigos de salida", 1)[0]
 
 
 def _top_level_commands(parser):
@@ -28,7 +29,7 @@ def _top_level_commands(parser):
 
 
 def test_the_agent_section_exists_and_is_self_contained():
-    assert "## Para agentes" in README
+    assert HEADING in README
     assert "instruct --json" in SECTION
     assert "SKILL.md" in SECTION
     assert "AGENTS.md" in SECTION

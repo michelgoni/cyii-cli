@@ -362,30 +362,82 @@ igual que una sesión caducada. Ahora el transporte cambia al valor nuevo en
 mitad de la ejecución y lo guarda en `session.json` (0600), sin escribir nunca
 el valor en la salida.
 
-## Para agentes
+## Uso desde un agente (Hermes, OpenClaw, Claude Code…)
 
-Si eres un agente, esto es lo que necesitas y nada más.
+Esto está pensado para que lo conduzca un agente y la persona solo tenga que
+abrir la sesión del portal. Nada de esto requiere leer el código.
 
-### Instalar y descubrir
+### Las tres piezas
+
+| Pieza | Para qué | Dónde |
+|---|---|---|
+| `cyii instruct --json` | el mapa vivo: comandos, opciones, tipos de error, flujos y reglas | lo genera el propio parser, ~5 KB, sin red ni sesión |
+| [`SKILL.md`](SKILL.md) | cuándo usarlo, cómo leer el JSON y qué no hacer nunca | raíz del repo, listo para copiar |
+| [`docs/agent/tool.json`](docs/agent/tool.json) | la misma cosa como definición de función (JSON Schema) | para frameworks que registran herramientas |
+
+Empieza siempre por `instruct`: se genera desde el parser, así que no puede
+quedarse desfasado de los comandos reales. No deduzcas opciones de este README,
+están ahí.
 
 ```bash
 pipx install "git+https://github.com/michelgoni/cyii-cli@v0.5.0"   # versión fijada
 cyii --version          # cyii 0.5.0
-cyii instruct --json    # el mapa: comandos, opciones, errores, flujos y reglas
+cyii instruct --json    # el mapa completo
 ```
 
-`instruct` se genera desde el propio parser, así que no puede quedarse atrás de
-`--help`. Es la primera llamada: unos 5 KB, sin sesión, sin red y sin tocar la
-base. No deduzcas opciones de este README, están ahí.
+### Hermes
 
-Para que el agente la descubra sola, copia la skill a su directorio:
+Copia la skill a su directorio y la carga cuando el tema aparezca:
 
 ```bash
 mkdir -p ~/.hermes/skills/cyii && cp SKILL.md ~/.hermes/skills/cyii/SKILL.md
 ```
 
-En OpenCode y los clientes que leen `.agents/`, el repo ya trae
-`.agents/skills/cyii/SKILL.md` apuntando al mismo fichero.
+Y para que no tengas que avisar cuando archiva, un vigilante que solo hable
+cuando haya algo que decir (cron cada 5 minutos):
+
+```sh
+#!/bin/sh
+# ~/.hermes/scripts/cyii_autosync.sh — silencio si no hay sesión
+cyii auth status --quiet 2>/dev/null || exit 0
+cyii sync --days 7 --json >/dev/null 2>&1 || exit 0
+```
+
+La razón de mirar antes de sincronizar está en [La sesión, el único paso
+humano](#la-sesión-el-único-paso-humano): dura alrededor de 50 minutos, así que
+el agente no debe disparar `sync` a ciegas ni reintentar un exit 3.
+
+### OpenClaw, OpenCode y los que leen `.agents/`
+
+El repo trae `.agents/skills/cyii/SKILL.md` como enlace a `SKILL.md`, así que
+basta apuntar el agente al repo. Para los que prefieren instrucciones de
+proyecto, [`AGENTS.md`](AGENTS.md) es el contrato corto.
+
+### Cualquier framework con function calling
+
+Registra [`docs/agent/tool.json`](docs/agent/tool.json) tal cual: una función
+`cyii` con `command` obligatorio y parámetros opcionales (`days`, `contract`,
+`breakdown`, `alias`, `quiet`, `cdp_url`). Dentro lleva `x-cyii` con los códigos
+de salida y lo que no se debe hacer, para que el prompt del agente no tenga que
+adivinarlo.
+
+Si prefieres no registrar herramienta y llamar por shell, el contrato es el
+mismo: `cyii <command> --json` y leer `ok` / `error.type`.
+
+### El bucle que funciona
+
+```text
+1. cyii instruct --json              # una vez por sesión de agente
+2. cyii auth status --json           # valid:false -> pide a la persona que abra sesión
+3. cyii sync --days 7 --json         # solo con sesión; exit 3 no se reintenta
+4. cyii consumption --days 30 --json # sin red
+   cyii audit --json                 # sin red
+   cyii leaks --days 14 --json       # sin red
+```
+
+Los pasos 4 no tocan la red: si ya hay archivo, un agente puede responder sin
+sesión ninguna. Lo único que necesita a una persona es el paso 2 cuando la
+sesión ha caducado.
 
 ### El contrato
 
