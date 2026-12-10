@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "cyii",
+  "description": "Consulta el consumo de agua, las lecturas del contador y las facturas del Canal de Isabel II desde el archivo local. Solo lectura contra el portal: no paga, no tramita y no comunica lecturas. Devuelve siempre un objeto JSON con ok y data, o ok:false y error.type.",
+  "type": "function",
+  "function": {
+    "name": "cyii",
+    "description": "Archiva y consulta consumo de agua, lecturas y facturas del Canal de Isabel II. Usa command 'instruct' la primera vez para descubrir opciones y tipos de error. Con exit 3 (session_expired) no reintentes: pide a la persona que abra sesión en el navegador.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": [
+            "instruct",
+            "auth status",
+            "auth grab",
+            "sync",
+            "consumption",
+            "audit",
+            "leaks",
+            "contract alias"
+          ],
+          "description": "Subcomando de cyii. 'instruct' no necesita sesión ni red y devuelve el mapa completo de la CLI."
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 366,
+          "description": "Ventana en días para consumption, leaks y sync. Sin valor, cada comando usa su defecto."
+        },
+        "contract": {
+          "type": "string",
+          "description": "Número de contrato o alias (por ejemplo 'casa') cuando hay más de uno. Si el CLI responde ambiguous_contract, elige uno de error.candidates."
+        },
+        "breakdown": {
+          "type": "boolean",
+          "description": "Solo para consumption: añade el desglose diario."
+        },
+        "alias": {
+          "type": "string",
+          "description": "Solo para contract alias: nombre corto que sustituye al número de contrato en las salidas."
+        },
+        "quiet": {
+          "type": "boolean",
+          "description": "Solo para auth status: calla cuando la sesión está viva."
+        },
+        "cdp_url": {
+          "type": "string",
+          "description": "Solo para auth grab: URL del depurador de Chrome, por ejemplo http://127.0.0.1:9222."
+        }
+      },
+      "required": ["command"],
+      "additionalProperties": false
+    }
+  },
+  "x-cyii": {
+    "always_json": true,
+    "exit_codes": {
+      "0": "ok",
+      "1": "internal | no_data | cdp_unavailable",
+      "2": "usage | ambiguous_contract",
+      "3": "session_expired (no reintentar, hace falta una persona)",
+      "4": "unexpected_format (el portal cambió)",
+      "5": "rate_limited (esperar 30 s y reintentar una vez)"
+    },
+    "discover": [
+      "cyii instruct --json",
+      "cyii guide"
+    ],
+    "never": [
+      "pedir o pegar la cookie de sesión en el chat o en un commit",
+      "reintentar un exit 3",
+      "reproducir el número de contrato en la conversación: resumir con el alias"
+    ]
+  }
+}

@@ -84,3 +84,52 @@ def test_readme_mentions_the_skill_and_instruct():
 
     assert "SKILL.md" in readme
     assert "cyii instruct" in readme
+
+
+def test_skill_documents_every_error_type():
+    from cyii import contract
+
+    text = SKILL.read_text(encoding="utf-8")
+
+    for entry in contract.error_types():
+        assert "`%s`" % entry["type"] in text, "la skill no menciona %s" % entry["type"]
+
+
+def test_skill_states_the_measured_session_cap():
+    text = SKILL.read_text(encoding="utf-8")
+
+    assert "45-50" in text
+    assert "la mantiene viva" not in text
+
+
+def test_the_tool_schema_lists_only_real_commands():
+    import json
+
+    schema = json.loads((REPO_ROOT / "docs" / "agent" / "tool.json").read_text(encoding="utf-8"))
+    function = schema["function"]
+    known = {entry["name"] for entry in cli._walk_commands(cli.build_parser())}
+    listed = set(function["parameters"]["properties"]["command"]["enum"])
+
+    assert function["name"] == "cyii"
+    assert function["parameters"]["required"] == ["command"]
+    assert listed <= known, "el esquema inventa comandos: %s" % (listed - known)
+    assert set(schema["x-cyii"]["exit_codes"]) == {"0", "1", "2", "3", "4", "5"}
+
+
+def test_the_tool_schema_says_what_never_to_do():
+    import json
+
+    schema = json.loads((REPO_ROOT / "docs" / "agent" / "tool.json").read_text(encoding="utf-8"))
+    never = " ".join(schema["x-cyii"]["never"]).lower()
+
+    assert "cookie" in never
+    assert "exit 3" in never
+    assert "alias" in never
+
+
+def test_readme_names_the_agent_frameworks_and_the_tool_schema():
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "Hermes" in readme
+    assert "OpenClaw" in readme
+    assert "docs/agent/tool.json" in readme
