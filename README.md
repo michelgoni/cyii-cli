@@ -113,6 +113,69 @@ el archivo diario no tenga agujeros: lo de ayer llega completo con el login de
 hoy. Las últimas horas del propio día son lo único que queda a medias, y lo
 arregla el login siguiente.
 
+## Recorrido completo, de cero a tu consumo
+
+Todos los números de esta sección salen de un archivo inventado: contrato
+ficticio, dirección ficticia y facturas ficticias, generadas con
+`python3 scripts/demo_home.py`. Lo que se enseña es la forma de la salida y el
+orden de los comandos, no el consumo de nadie.
+
+```bash
+pipx install git+https://github.com/michelgoni/cyii-cli
+cyii --version                      # cyii 0.5.0
+
+# 1. La sesión del portal: dura alrededor de 50 minutos, así que va primero
+cyii auth grab                      # la lee de un Chrome con el depurador abierto
+# o, si prefieres dársela tú:
+pbpaste | cyii auth set
+
+# 2. Archivar contratos, consumo y facturas nuevas
+cyii sync --days 30
+
+# 3. Preguntar, sin red y sin sesión, sobre lo ya archivado
+cyii consumption --days 30
+cyii audit
+cyii leaks --days 14
+```
+
+A partir de ahí todo funciona sin conexión. Estas son las tres preguntas de
+siempre y lo que responde cada comando.
+
+### ¿Cuánto he gastado?
+
+`--breakdown` baja al detalle diario; los días sin lectura salen con `—`.
+
+![Salida de cyii consumption y de cyii consumption --breakdown](docs/img/consumo.png)
+
+### ¿Me han facturado lo que midió el contador?
+
+Una fila por factura, con los m³ facturados, los medidos y la desviación. `s/d`
+significa que faltan lecturas para ese periodo y no se inventa nada.
+
+![Salida de cyii audit](docs/img/auditoria.png)
+
+### ¿Tengo una fuga?
+
+Mira el consumo mínimo de las horas de la madrugada. Sin siete noches seguidas
+de lectura no se puede juzgar, y el JSON lo dice en vez de callarse:
+
+```console
+$ cyii leaks --days 14
+{"data": [{"alias": "casa", "contract": "999999999", "insufficient": true,
+           "nights_consecutive": 3, "nights_with_data": 3}], "ok": true}
+```
+
+Con datos suficientes y sin fuga, `data` sale vacío: `{"data": [], "ok": true}`.
+Eso es **comprobado y limpio**, no un fallo.
+
+### ¿Y desde un script?
+
+Todos los comandos aceptan `--json`: un solo objeto en la salida, con `ok` y
+`data` o con `error.type`. Los detalles, en [Para scripts y
+agentes](#para-scripts-y-agentes).
+
+![cyii consumption --json pasado por json.tool](docs/img/json.png)
+
 ## Comandos
 
 Todos aceptan `--json`, antes o después del subcomando: una sola salida JSON,
