@@ -122,7 +122,7 @@ orden de los comandos, no el consumo de nadie.
 
 ```bash
 pipx install git+https://github.com/michelgoni/cyii-cli
-cyii --version                      # cyii 0.5.0
+cyii --version                      # cyii 0.6.0
 
 # 1. La sesión del portal: dura alrededor de 50 minutos, así que va primero
 cyii auth grab                      # la lee de un Chrome con el depurador abierto
@@ -363,6 +363,12 @@ igual que una sesión caducada. Ahora el transporte cambia al valor nuevo en
 mitad de la ejecución y lo guarda en `session.json` (0600), sin escribir nunca
 el valor en la salida.
 
+0.6.0 añade `cyii mcp`, un servidor MCP por stdio con cuatro herramientas de solo
+lectura sobre el archivo (`consumption`, `audit`, `leaks` y `contracts`), sin red
+ni sesión; y `SECURITY.md`, con el modelo de seguridad y la vía para avisar de un
+fallo. Las consultas de solo lectura pasan a `queries.py` y las comparten la CLI y
+el MCP.
+
 ## Uso desde un agente (Hermes, OpenClaw, Claude Code…)
 
 Esto está pensado para que lo conduzca un agente y la persona solo tenga que
@@ -382,8 +388,8 @@ quedarse desfasado de los comandos reales. No deduzcas opciones de este README,
 están ahí.
 
 ```bash
-pipx install "git+https://github.com/michelgoni/cyii-cli@v0.5.0"   # versión fijada
-cyii --version          # cyii 0.5.0
+pipx install "git+https://github.com/michelgoni/cyii-cli@v0.6.0"   # versión fijada
+cyii --version          # cyii 0.6.0
 cyii instruct --json    # el mapa completo
 ```
 
