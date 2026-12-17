@@ -15,7 +15,19 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import __version__, auth, cdp, config, contract, portal, reports, store, sync
+from . import (
+    __version__,
+    auth,
+    cdp,
+    config,
+    contract,
+    mcp,
+    portal,
+    queries,
+    reports,
+    store,
+    sync,
+)
 from .consumption import FetchError, ParseError, RangeError
 from .http import Response, Transport, fetch
 
@@ -74,12 +86,10 @@ La cookie, en cuatro pasos (una vez, en el navegador)
   portal, las valida y las guarda, y nunca imprime su valor.
 
   auth set valida la cookie contra el portal antes de guardarla: si no abre la
-  zona privada, no escribe nada y sale con 3. La sesión caduca por inactividad,
-  no por reloj: unos 70 minutos sin usarla y deja de valer. Con el keepalive de
-  launchd (un ping cada 10 min) se mantiene mientras el Mac esté despierto; tras
-  dormir más de una hora hay que capturar otra. El portal no ofrece "Recordarme"
-  ni un token que refresque la sesión, así que no hay atajo; eso sí, el job no
-  hay que recargarlo: se recupera solo en cuanto captures una cookie nueva.
+  zona privada, no escribe nada y sale con 3. La sesión tiene tope propio: 45-50
+  minutos medidos el 2026-12-10 tocando la zona privada cada 10 minutos, así que
+  ningún keepalive la mantiene viva. Captura y usa en el mismo rato: el portal
+  publica con horas de retraso y un login al día deja el archivo completo.
 
 El flujo normal
   cyii sync      archiva lo nuevo: contratos, consumo y facturas
@@ -103,7 +113,9 @@ Los comandos
   cyii leaks      detección de fugas
   cyii contract   nombres cortos para los contratos
   cyii debug      volcados de HTML para diagnóstico
+  cyii mcp        servidor MCP por stdio: consumption, audit, leaks y contracts
   cyii instruct   mapa en JSON para agentes; la skill vive en SKILL.md
+  cyii guide      este texto
 
 Dónde vive todo
   datos     ~/cyii-data/  (cyii.db, invoices/)
@@ -500,25 +512,24 @@ def _deviation(value: Optional[float], lower_bound: bool = False) -> str:
     return "≥ " + text if lower_bound else text
 
 
-def _audit_line(audit: reports.InvoiceAudit) -> str:
-    period = "%s - %s" % (
-        audit.period_start.strftime("%d/%m/%Y"),
-        audit.period_end.strftime("%d/%m/%Y"),
-    )
-    measured = _es(audit.measured_m3) if audit.days_measured else "—"
+def _audit_line(audit: dict) -> str:
+    start = datetime.date.fromisoformat(audit["period_start"])
+    end = datetime.date.fromisoformat(audit["period_end"])
+    period = "%s - %s" % (start.strftime("%d/%m/%Y"), end.strftime("%d/%m/%Y"))
+    measured = _es(audit["measured_m3"]) if audit["days_measured"] else "—"
     return "%-23s  %13s  %10s  %10s  %8s" % (
         period,
-        _es(audit.billed_m3),
+        _es(audit["billed_m3"]),
         measured,
-        _deviation(audit.deviation_pct, audit.deviation_lower_bound),
-        "sí" if audit.estimated else "no",
+        _deviation(audit["deviation_pct"], audit["deviation_lower_bound"]),
+        "sí" if audit["estimated"] else "no",
     )
 
 
-def _audit_summary(audits: List[reports.InvoiceAudit]) -> str:
-    flagged = sum(1 for audit in audits if audit.flagged)
+def _audit_summary(audits: List[dict]) -> str:
+    flagged = sum(1 for audit in audits if audit["flagged"])
     incomplete = sum(
-        1 for audit in audits if not audit.complete and not audit.flagged
+        1 for audit in audits if not audit["complete"] and not audit["flagged"]
     )
     total = len(audits)
     line = "%d %s, %d con desviación > %s %%" % (
@@ -534,206 +545,82 @@ def _audit_summary(audits: List[reports.InvoiceAudit]) -> str:
 
 def cmd_consumption(args: argparse.Namespace) -> int:
     """Sum the archived consumption. Reads the file: no session, no network."""
-    if args.days < 1:
-        _error("el número de días debe ser al menos 1", contract.USAGE)
-        return EXIT_USAGE
-    if args.days > reports.MAX_CONSUMPTION_DAYS:
-        _error("como máximo %d días" % reports.MAX_CONSUMPTION_DAYS, contract.USAGE)
-        return EXIT_USAGE
-
-    path = config.db_path()
-    if not path.exists():
-        _error(
-            "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
-            contract.NO_DATA,
-        )
-        return EXIT_ERROR
-
     try:
-        conn = store.connect(path)
-    except (store.SchemaError, sqlite3.Error) as exc:
-        _error("no se pudo abrir %s: %s" % (path, exc))
-        return EXIT_ERROR
-
-    try:
-        known = store.list_contracts(conn)
-        if not known:
-            _error(
-                "no hay contratos archivados; ejecuta cyii sync primero",
-                contract.NO_DATA,
-            )
-            return EXIT_ERROR
-        if args.contract is not None:
-            contract_id = _resolve_contract(conn, args.contract)
-            if contract_id is _AMBIGUOUS:
-                return EXIT_USAGE
-            if not store.contracts_matching(conn, str(args.contract)):
-                _error(
-                    "no hay ningún contrato con id o alias %r" % args.contract,
-                    contract.USAGE,
-                )
-                return EXIT_USAGE
-        elif len(known) == 1:
-            contract_id = known[0][0]
-        else:
-            _error(
-                "hay %d contratos; indica cuál con --contract ID" % len(known),
-                contract.USAGE,
-            )
-            return EXIT_USAGE
-        summary = reports.consumption_summary(conn, contract_id, days=args.days)
-        alias = store.alias_map(conn).get(str(contract_id))
-    except sqlite3.Error as exc:
-        _error("no se pudo leer el archivo: %s" % exc)
-        return EXIT_ERROR
-    finally:
-        conn.close()
-
-    if not summary.days:
-        _error(
-            "no hay lecturas de ese contrato en los últimos %d días; ejecuta cyii sync primero"
-            % args.days,
-            contract.NO_DATA,
+        payload = queries.consumption(
+            config.db_path(),
+            days=args.days,
+            contract_id=args.contract,
+            breakdown=args.breakdown,
         )
-        return EXIT_ERROR
+    except queries.QueryError as exc:
+        _error(exc.message, exc.error_type, **exc.extra)
+        return contract.exit_for_type(exc.error_type)
 
     if args.as_json:
-        _emit_success(summary.as_dict(alias=alias, breakdown=args.breakdown))
+        _emit_success(payload)
         return EXIT_OK
 
+    start = datetime.date.fromisoformat(payload["period_start"])
+    end = datetime.date.fromisoformat(payload["period_end"])
     print("periodo   %s - %s  (%d días)" % (
-        summary.period_start.strftime("%d/%m/%Y"),
-        summary.period_end.strftime("%d/%m/%Y"),
-        summary.days_requested,
+        start.strftime("%d/%m/%Y"),
+        end.strftime("%d/%m/%Y"),
+        payload["days_requested"],
     ))
-    print("total     %s m³" % _es(summary.total_m3, 3))
-    print("media     %s m³/día" % _es(summary.daily_avg_m3, 3))
-    print("%d días con dato, %d sin dato" % (summary.days_with_data, summary.days_without_data))
+    print("total     %s m³" % _es(payload["total_m3"], 3))
+    print("media     %s m³/día" % _es(payload["daily_avg_m3"], 3))
+    print(
+        "%d días con dato, %d sin dato"
+        % (payload["days_with_data"], payload["days_without_data"])
+    )
 
     if args.breakdown:
-        seen = {item.day: item for item in summary.days}
+        seen = {item["day"]: item["m3"] for item in payload.get("days", [])}
         print("%-12s %10s" % ("día", "m³"))
-        for offset in range(summary.days_requested):
-            day = summary.period_start + datetime.timedelta(days=offset)
-            item = seen.get(day)
-            value = _es(item.m3, 3) if item else "—"
+        for offset in range(payload["days_requested"]):
+            day = start + datetime.timedelta(days=offset)
+            key = day.isoformat()
+            value = _es(seen[key], 3) if key in seen else "—"
             print("%-12s %10s" % (day.strftime("%d/%m/%Y"), value))
     return EXIT_OK
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
-    path = config.db_path()
-    if not path.exists():
-        _error(
-            "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
-            contract.NO_DATA,
-        )
-        return EXIT_ERROR
-
     try:
-        conn = store.connect(path)
-    except (store.SchemaError, sqlite3.Error) as exc:
-        _error("no se pudo abrir %s: %s" % (path, exc))
-        return EXIT_ERROR
-
-    try:
-        contract_id = _resolve_contract(conn, args.contract)
-        if contract_id is _AMBIGUOUS:
-            return EXIT_USAGE
-        if (
-            contract_id is not None
-            and not store.contracts_matching(conn, str(args.contract))
-            and not store.has_invoices_for(conn, contract_id)
-        ):
-            _error(
-                "no hay ningún contrato con id o alias %r" % args.contract,
-                contract.USAGE,
-            )
-            return EXIT_USAGE
-        audits = reports.audit_invoices(conn, contract_id=contract_id)
-    except sqlite3.Error as exc:
-        _error("no se pudo leer el archivo: %s" % exc)
-        return EXIT_ERROR
-    finally:
-        conn.close()
-
-    if not audits:
-        _error(
-            "no hay facturas que auditar; ejecuta cyii sync primero",
-            contract.NO_DATA,
-        )
-        return EXIT_ERROR
+        payload = queries.audit(config.db_path(), contract_id=args.contract)
+    except queries.QueryError as exc:
+        _error(exc.message, exc.error_type, **exc.extra)
+        return contract.exit_for_type(exc.error_type)
 
     if args.as_json:
-        _emit_success(
-            {
-                "tolerance_pct": reports.DEVIATION_TOLERANCE_PCT,
-                "invoices": [audit.as_dict() for audit in audits],
-            }
-        )
+        _emit_success(payload)
         return EXIT_OK
 
     print("%-23s  %13s  %10s  %10s  %8s" % AUDIT_COLUMNS)
-    for audit in audits:
+    for audit in payload["invoices"]:
         print(_audit_line(audit))
-    print(_audit_summary(audits))
+    print(_audit_summary(payload["invoices"]))
     return EXIT_OK
 
 
 def cmd_leaks(args: argparse.Namespace) -> int:
-    if args.days < reports.LEAK_CONSECUTIVE_DAYS:
-        _error(
-            "hacen falta al menos %d días consecutivos para detectar una fuga"
-            % reports.LEAK_CONSECUTIVE_DAYS,
-            contract.USAGE,
-            always=True,
-        )
-        return EXIT_USAGE
-    if args.days > reports.MAX_LEAK_DAYS:
-        _error(
-            "como máximo %d días de lectura horaria" % reports.MAX_LEAK_DAYS,
-            contract.USAGE,
-            always=True,
-        )
-        return EXIT_USAGE
-
-    path = config.db_path()
-    if not path.exists():
-        _error(
-            "no hay nada archivado en %s; ejecuta cyii sync primero" % path,
-            contract.NO_DATA,
-            always=True,
-        )
-        return EXIT_ERROR
-
     try:
-        conn = store.connect(path)
-    except (store.SchemaError, sqlite3.Error) as exc:
-        _error("no se pudo abrir %s: %s" % (path, exc), always=True)
-        return EXIT_ERROR
-
-    try:
-        if not reports.archived_contracts(conn):
-            _error(
-                "no hay contratos archivados; ejecuta cyii sync primero",
-                contract.NO_DATA,
-                always=True,
-            )
-            return EXIT_ERROR
-        leaks = reports.detect_leaks(conn, days=args.days)
-        aliases = store.alias_map(conn)
-    except sqlite3.Error as exc:
-        _error("no se pudo leer el archivo: %s" % exc, always=True)
-        return EXIT_ERROR
-    finally:
-        conn.close()
+        payload = queries.leaks(config.db_path(), days=args.days)
+    except queries.QueryError as exc:
+        _error(exc.message, exc.error_type, always=True, **exc.extra)
+        return contract.exit_for_type(exc.error_type)
 
     # leaks is JSON by nature: the envelope is always emitted and --json is a no-op.
-    _emit_success(
-        [leak.as_dict(aliases.get(leak.contract_id)) for leak in leaks],
-        always=True,
-    )
+    _emit_success(payload, always=True)
     return EXIT_OK
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Serve the archived queries over MCP on stdio. stdout is the protocol."""
+    del args
+    # stdout belongs to the protocol: never let the --json envelope touch it.
+    _STATE["json"] = False
+    return mcp.serve()
 
 
 _AMBIGUOUS = object()
@@ -831,6 +718,7 @@ INSTRUCT_FLOWS = [
     "consumption: suma el consumo de un rango sin red, con la media y los huecos",
     "audit: compara cada factura con el consumo medido; funciona sin red",
     "leaks: busca consumo nocturno continuo; funciona sin red",
+    "mcp: sirve consumption, audit, leaks y contracts por stdio a un cliente MCP; solo lectura, sin red y sin sesión",
 ]
 
 INSTRUCT_RULES = [
@@ -841,6 +729,7 @@ INSTRUCT_RULES = [
     "Sin archivo, el type es no_data: ejecuta cyii sync primero.",
     "ok true significa que el comando corrió, no que los datos estén completos: mira complete, days_measured e insufficient.",
     "Los JSON de audit y leaks llevan el número de contrato: no los reproduzcas en el chat.",
+    "mcp habla JSON-RPC por stdin/stdout: no le pases --json ni esperes prosa; cada herramienta devuelve la misma envoltura que --json.",
 ]
 
 
@@ -1150,6 +1039,19 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     instruct_parser.set_defaults(func=cmd_instruct)
+
+    mcp_parser = commands.add_parser(
+        "mcp",
+        parents=[common],
+        help="sirve las consultas archivadas por MCP (stdio)",
+        description=(
+            "Arranca un servidor MCP por stdio con las consultas archivadas: "
+            "consumption, audit, leaks y contracts. Todo es de solo lectura, sin red "
+            "y sin sesión: lee el SQLite local. Un agente lo arranca con "
+            "{\"command\": \"cyii\", \"args\": [\"mcp\"]}."
+        ),
+    )
+    mcp_parser.set_defaults(func=cmd_mcp)
 
     guide_parser = commands.add_parser(
         "guide",

@@ -19,6 +19,13 @@ Pasa `--json` en **cada** comando: un único objeto en stdout, con `ok` y `data`
 o `ok:false` y `error.type`. La prosa va a stderr. La tabla en texto puede
 cambiar; el JSON no.
 
+## Si tu cliente habla MCP
+
+`cyii mcp` sirve cuatro herramientas de solo lectura por stdio: `consumption`,
+`audit`, `leaks` y `contracts`. No usan red ni sesión y devuelven la misma
+envoltura que `--json` (con `isError: true` al fallar). Arranca con
+`{"command": "cyii", "args": ["mcp"]}`; no le pases `--json`.
+
 ## Cuándo usarlo
 
 - Preguntan por su consumo de agua, sus facturas o sus lecturas.

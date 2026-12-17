@@ -63,6 +63,24 @@ def type_for_exit(exit_code: int) -> str:
     return EXIT_CODES.get(exit_code, INTERNAL)
 
 
+#: error type -> exit code, for code that fails without an exit code at hand
+EXIT_FOR_TYPE = {
+    INTERNAL: 1,
+    NO_DATA: 1,
+    USAGE: 2,
+    AMBIGUOUS_CONTRACT: 2,
+    SESSION_EXPIRED: 3,
+    CDP_UNAVAILABLE: 1,
+    UNEXPECTED_FORMAT: 4,
+    RATE_LIMITED: 5,
+}
+
+
+def exit_for_type(error_type: str) -> int:
+    """The exit code that belongs to an error type."""
+    return EXIT_FOR_TYPE.get(error_type, 1)
+
+
 def error_types() -> List[Dict[str, Any]]:
     """List the taxonomy, in a stable order, for agents that need the map."""
     return [
