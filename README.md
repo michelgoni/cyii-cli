@@ -528,6 +528,9 @@ Pensados para scripts:
 - El ritmo está limitado a 1 petición por segundo y 20 por minuto, para no
   molestar al portal.
 
+El modelo de seguridad completo y cómo avisar de un fallo están en
+[`SECURITY.md`](SECURITY.md).
+
 ## Programación diaria (opcional, macOS)
 
 `launchd/local.cyii.sync.plist` es una plantilla: launchd no expande `~`, así
