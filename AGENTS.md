@@ -72,6 +72,17 @@ dos validan antes de escribir: si no abren, no guardan nada y salen con 3.
 - `consumption`, `audit`, `leaks`, `contract` y `export` no usan red. Solo
   `sync`, `auth` y `debug` salen a internet.
 
+## Servidor MCP
+
+`cyii mcp` sirve las consultas archivadas por stdio (JSON-RPC 2.0, solo
+biblioteca estándar). Herramientas: `consumption`, `audit`, `leaks` y
+`contracts`. Solo leen el SQLite local: no usan red ni sesión. Cada una devuelve
+en `content[0].text` la misma envoltura que `--json` y marca `isError: true` al
+fallar. stdout es el protocolo: no le pases `--json` ni esperes prosa. Las reglas
+de `## El contrato` valen igual aquí.
+
+El modelo de seguridad y cómo avisar de un fallo están en [`SECURITY.md`](SECURITY.md).
+
 ## Datos y rutas
 
 - datos: `~/cyii-data/` (`cyii.db`, `invoices/*.pdf`), permisos 0600

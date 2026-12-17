@@ -193,6 +193,7 @@ legible por máquina. Ver [Para scripts y agentes](#para-scripts-y-agentes).
 | `cyii leaks [--days 14] [--json]` | Busca consumo nocturno continuo (posible fuga). |
 | `cyii contract alias [NOMBRE] [--contract ID\|ALIAS] [--clear]` | Pone un nombre corto a un contrato (`casa`) para no ver el número; con `--clear` lo borra. |
 | `cyii debug dump --page consumo\|facturas --out DIR` | Guarda el HTML (y el CSV) tal cual llega, para diagnóstico. |
+| `cyii mcp` | Servidor MCP por stdio con cuatro herramientas de solo lectura sobre el archivo local (`consumption`, `audit`, `leaks`, `contracts`). Sin red y sin sesión. |
 
 Un `sync` normal:
 
@@ -367,13 +368,14 @@ el valor en la salida.
 Esto está pensado para que lo conduzca un agente y la persona solo tenga que
 abrir la sesión del portal. Nada de esto requiere leer el código.
 
-### Las tres piezas
+### Las piezas
 
 | Pieza | Para qué | Dónde |
 |---|---|---|
 | `cyii instruct --json` | el mapa vivo: comandos, opciones, tipos de error, flujos y reglas | lo genera el propio parser, ~5 KB, sin red ni sesión |
 | [`SKILL.md`](SKILL.md) | cuándo usarlo, cómo leer el JSON y qué no hacer nunca | raíz del repo, listo para copiar |
 | [`docs/agent/tool.json`](docs/agent/tool.json) | la misma cosa como definición de función (JSON Schema) | para frameworks que registran herramientas |
+| `cyii mcp` | servidor MCP por stdio con `consumption`, `audit`, `leaks` y `contracts` | el mismo binario, sin red ni sesión |
 
 Empieza siempre por `instruct`: se genera desde el parser, así que no puede
 quedarse desfasado de los comandos reales. No deduzcas opciones de este README,
@@ -423,6 +425,33 @@ adivinarlo.
 
 Si prefieres no registrar herramienta y llamar por shell, el contrato es el
 mismo: `cyii <command> --json` y leer `ok` / `error.type`.
+
+### MCP (stdio)
+
+Si tu cliente habla MCP, no hace falta envolver la CLI: `cyii mcp` sirve las
+consultas archivadas por stdio, con JSON-RPC 2.0 y solo la biblioteca estándar.
+
+```json
+{"mcpServers": {"cyii": {"command": "cyii", "args": ["mcp"]}}}
+```
+
+Cuatro herramientas, todas de solo lectura, sin red y sin sesión:
+
+| Herramienta | Qué devuelve |
+|---|---|
+| `consumption` | Suma de los últimos `days` días, con la media y los huecos (`complete:false` = total mínimo). `breakdown` añade el día a día. |
+| `audit` | Cada factura frente al consumo medido de su periodo, con las desviaciones de más del 5 %. |
+| `leaks` | Consumo nocturno continuo; lista vacía es comprobado y limpio, `insufficient:true` es que no se pudo juzgar. |
+| `contracts` | Los contratos archivados con su alias, para saber qué pasar en `contract`. |
+
+Cada herramienta responde en `content[0].text` la misma envoltura que
+`cyii <command> --json` (`ok` y `data`, u `ok:false` y `error.type`), y marca
+`isError: true` cuando la consulta falla. Sin archivo, la respuesta es `no_data`;
+el agente no tiene que ejecutar `sync` para consultar lo ya archivado. Los JSON
+llevan el número de contrato: resúmelos con el alias.
+
+`--json` no aplica a `mcp`: stdout es el canal del protocolo y no lleva ninguna
+envoltorio extra.
 
 ### El bucle que funciona
 
